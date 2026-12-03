@@ -109,4 +109,18 @@ class ValidationUtilTest {
         assertEquals("Tom &amp; Jerry", ValidationUtil.escapeHtml("Tom & Jerry"));
         assertEquals("User&#x27;s Profile", ValidationUtil.escapeHtml("User's Profile"));
     }
+    @Test
+    @DisplayName("Optional profile fields reject malformed and out-of-range values")
+    void testOptionalProfileValidation() {
+        assertDoesNotThrow(() -> ValidationUtil.validateOptionalProfileFields(
+                "25", "OTHER", "BEGINNER", "70.5", "175"));
+
+        assertThrows(ValidationException.class, () -> ValidationUtil.validateOptionalProfileFields(
+                "abc", "UNKNOWN", "BEGINNER", "70", "175"));
+        assertThrows(ValidationException.class, () -> ValidationUtil.validateOptionalProfileFields(
+                "25", "MALE", "BEGINNER", "0", "175"));
+        assertThrows(ValidationException.class, () -> ValidationUtil.validateOptionalProfileFields(
+                "25", "MALE", "BEGINNER", "70", "999"));
+    }
+
 }
