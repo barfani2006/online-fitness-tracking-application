@@ -32,9 +32,9 @@
             <div class="form-group">
                 <label for="goalType" class="form-label">Target Metric *</label>
                 <select id="goalType" name="goalType" class="form-select" ${isEdit ? 'disabled' : ''} required>
-                    <c:forEach var="gt" items="${goalTypes}">
-                        <option value="${fn:escapeXml(gt.name())}" ${(isEdit && goal.goalType == gt) ? 'selected' : ''}>
-                            <c:out value="${gt.displayName}"/> (<c:out value="${gt.defaultUnit}"/>)
+                    <c:forEach var="goalType" items="${goalTypes}">
+                        <option value="${fn:escapeXml(goalType.name())}" ${(isEdit && goal.goalType == goalType) ? 'selected' : ''}>
+                            <c:out value="${goalType.displayName}"/> (<c:out value="${goalType.defaultUnit}"/>)
                         </option>
                     </c:forEach>
                 </select>

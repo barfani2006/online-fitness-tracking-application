@@ -107,19 +107,21 @@
                                 </span>
                             </td>
                             <td><c:out value="${w.caloriesBurned}"/> kcal</td>
-                            <td style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary);">
+                            <td style="max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary);">
                                 <c:out value="${not empty w.notes ? w.notes : '-'}"/>
                             </td>
                             <td style="text-align: right; white-space: nowrap;">
-                                <a href="${pageContext.request.contextPath}/workouts?action=view&id=${w.id}" class="btn btn-secondary btn-sm">View</a>
-                                <a href="${pageContext.request.contextPath}/workouts?action=edit&id=${w.id}" class="btn btn-secondary btn-sm">Edit</a>
-                                <form action="${pageContext.request.contextPath}/workouts" method="POST" style="display: inline;"
-                                      data-confirm="Delete this workout session permanently?">
-                                    <input type="hidden" name="action" value="delete">
-                                    <input type="hidden" name="id" value="${w.id}">
-                                    <input type="hidden" name="csrfToken" value="${fn:escapeXml(sessionScope.CSRF_TOKEN)}">
-                                    <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-                                </form>
+                                <div class="action-row" style="justify-content: flex-end; flex-wrap: nowrap; gap: 6px;">
+                                    <a href="${pageContext.request.contextPath}/workouts?action=view&id=${w.id}" class="btn btn-secondary btn-sm">View</a>
+                                    <a href="${pageContext.request.contextPath}/workouts?action=edit&id=${w.id}" class="btn btn-secondary btn-sm">Edit</a>
+                                    <form action="${pageContext.request.contextPath}/workouts" method="POST" style="display: inline;"
+                                          data-confirm="Delete this workout session permanently?">
+                                        <input type="hidden" name="action" value="delete">
+                                        <input type="hidden" name="id" value="${w.id}">
+                                        <input type="hidden" name="csrfToken" value="${fn:escapeXml(sessionScope.CSRF_TOKEN)}">
+                                        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                                    </form>
+                                </div>
                             </td>
                         </tr>
                     </c:forEach>

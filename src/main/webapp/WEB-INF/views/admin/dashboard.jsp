@@ -1,5 +1,6 @@
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
 <jsp:include page="/WEB-INF/views/common/header.jsp"/>
 <jsp:include page="/WEB-INF/views/common/admin_sidebar.jsp"/>
 
@@ -32,8 +33,18 @@
     </div>
     <div class="card stat-card">
         <span class="stat-label">Goals &amp; Challenges</span>
-        <span class="stat-value"><c:out value="${stats.completedGoals}"/></span>
-        <span class="stat-subtext"><c:out value="${stats.activeGoals}"/> active goals &middot; <c:out value="${stats.activeChallenges}"/> active challenges</span>
+        <span class="stat-value"><c:out value="${stats.activeGoals + stats.activeChallenges}"/></span>
+        <span class="stat-subtext"><c:out value="${stats.activeGoals}"/> active goals &middot; <c:out value="${stats.completedGoals}"/> completed &middot; <c:out value="${stats.activeChallenges}"/> challenges</span>
+    </div>
+</div>
+
+<div class="card" style="margin-bottom: 24px;">
+    <div class="card-header">
+        <h2 class="card-title">Platform Activity &amp; Engagement Breakdown</h2>
+        <span class="badge badge-neutral">Live counts</span>
+    </div>
+    <div class="chart-box">
+        <canvas id="adminOverviewChart" data-series="${fn:escapeXml(adminChartJson)}"></canvas>
     </div>
 </div>
 

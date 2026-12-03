@@ -1,321 +1,113 @@
-# PulseFit - Online Fitness Tracking Application
+# PulseFit — Online Fitness Tracking Application
 
-PulseFit is a Java web application for recording workouts and tracking fitness progress. It was developed by **General Coders** as a Java Web Technology project.
+**Team:** General Coders  
+**Stack:** Java 17 · Jakarta Servlet 6.0 · JSP 3.1 · JSTL 3.0 · Apache Tomcat 10.1+ · Maven · JDBC + HikariCP · MySQL 8+ / TiDB Cloud Starter (MySQL-compatible) · jBCrypt · Chart.js · JUnit 5
 
-The application includes member features for workout history, goals, challenges, and fitness recommendations, along with an administrator area for managing accounts, fitness content, application settings, and audit records.
+PulseFit is an enterprise-hardened Java web application built on a clean layered WAR architecture (`model`, `dao`, `service`, `servlet`, `filter`, `listener`, `util`) for logging workouts, automatically synchronizing fitness goals and challenges inside atomic JDBC transactions, tracking analytics, sharing community fitness guides, and administering platform operations.
 
-## Technology Stack
+---
 
-- **Language:** Java 17+
-- **Web:** Jakarta Servlet 6.0, JSP 3.1, JSTL 3.0
-- **Front end:** HTML5, CSS3, JavaScript, Chart.js
-- **Database:** MySQL 8.0+
-- **Database access:** JDBC and MySQL Connector/J
-- **Connection pooling:** HikariCP
-- **Password hashing:** BCrypt (`jbcrypt`)
-- **Application server:** Apache Tomcat 10.1+
-- **Build:** Maven
-- **Testing:** JUnit 5 and H2 for selected tests
+## Key Capabilities
 
-## Project Structure and Architecture
+### Public & Authentication
+- Cinematic dark-graphite & electric-lime landing experience with zero fabricated vanity telemetry
+- Member registration and authentication (`jBCrypt` password hashing, session ID regeneration on login/password change, relative redirect validation)
+- CSRF-enforced `POST /logout` (`GET` returns HTTP `405`)
+- Explicit `APP_ENV=production` mode with zero hardcoded credentials in UI or production seeds
 
-PulseFit separates request handling, application logic, database access, and page rendering. The main Java packages include `model`, `dao`, `service`, `servlet`, `filter`, and `util`.
+### Member Workspace
+- **Dashboard (`/dashboard`):** Live workout, calorie, goal, challenge, and Chart.js activity summaries
+- **Workouts (`/workouts`):** Full create, detail view, edit, delete, keyword/category/intensity/date filtering, sorting, and MET-based calorie estimation
+- **Atomic Workout + Goal + Challenge Sync:** Logging a workout in `WorkoutServiceImpl` atomically updates active `WORKOUT_COUNT` / `CALORIES_BURNED` / `DURATION_MINUTES` goals and joined `IN_PROGRESS` challenges in a single JDBC transaction
+- **Progress Analytics (`/workouts/progress`):** Daily duration trends and workout-category calorie breakdowns rendered via external CSP-safe Chart.js bindings
+- **Fitness Goals (`/goals`):** Create, track, increment/adjust progress (`WORKOUT_COUNT`, `CALORIES_BURNED`, `DURATION_MINUTES`, `WEIGHT_TARGET`), and remove goals
+- **Challenges (`/challenges`):** Browse challenges, join, leave, and inspect completion history
+- **Insights & Community Guides (`/recommendations`, `/content/submit`):** Rule-based workout/goal recommendations plus authenticated member guide submissions routed into admin moderation
+- **Profile (`/profile`):** Update body metrics/fitness level and rotate passwords with current-password verification
 
-```text
-Browser
-  |
-  v
-Servlet Filters
-  |-- EncodingFilter
-  |-- AuthenticationFilter
-  |-- AdminAuthorizationFilter
-  |
-  v
-Servlet Controllers
-  |-- LoginServlet and registration
-  |-- Workout and progress features
-  |-- Goals and challenges
-  |-- Administrator features
-  |
-  +----> Service Layer
-  |        |-- ProgressService
-  |        |-- RecommendationService
-  |
-  +----> DAO Layer
-  |        |-- UserDAO
-  |        |-- WorkoutDAO
-  |        |-- GoalDAO
-  |        |-- ChallengeDAO
-  |        |-- ContentDAO
-  |        |-- AuditLogDAO
-  |                  |
-  |                  v
-  |            HikariCP / JDBC
-  |                  |
-  |                  v
-  |                MySQL
-  |
-  +----> AsyncAuditLogger
-             |
-             v
-       Background worker
-             |
-             v
-        Audit log table
+### Administrator Console
+- **Admin Dashboard (`/admin/dashboard`):** Live user, workout, pending-content, challenge, and Chart.js platform metrics
+- **Users (`/admin/users`):** Search, filter, activate/deactivate, and change roles (with self-demotion/self-deactivation protection)
+- **Content Moderation (`/admin/content`):** Approve or reject guides with mandatory rejection-reason modal feedback
+- **Challenges (`/admin/challenges`):** Create, edit, and delete platform challenges (`targetDays > 0`, validated dates)
+- **Settings (`/admin/settings`):** Live toggle of `app.maintenance.mode`, `app.registration.enabled`, `app.max.workout.duration`, and `app.site.name`
+- **Audit Log (`/admin/activity`):** Paginated, filterable activity trail backed by bounded-queue `AsyncAuditLogger` with batch shutdown draining
 
-Servlet request dispatcher
-  |
-  v
-JSP views using EL and JSTL
-```
+---
 
-### Main code responsibilities
-
-- **Models:** Represent application data such as users, workouts, goals, and challenges.
-- **Servlets:** Handle HTTP requests and coordinate the requested operation.
-- **Filters:** Apply request encoding and access checks before protected requests reach a servlet.
-- **Services:** Contain application rules for operations such as progress calculations and recommendations.
-- **DAOs:** Keep SQL and database operations separate from servlet code.
-- **JSP/JSTL:** Render pages without embedding Java scriptlets in the views.
-- **Utilities:** Provide shared functionality such as password hashing, validation, and CSRF token handling.
-
-## Database Design
-
-The schema is defined in `database/schema.sql`; example records are in `database/seed.sql`. The documented entities are listed below. Use the SQL schema as the source of truth for exact columns and relationships.
-
-```mermaid
-erDiagram
-    USERS ||--o{ WORKOUTS : logs
-    USERS ||--o{ FITNESS_GOALS : sets
-    USERS ||--o{ USER_CHALLENGES : joins
-    USERS ||--o{ FITNESS_CONTENT : authors
-    USERS ||--o{ AUDIT_LOGS : generates
-    WORKOUT_CATEGORIES ||--o{ WORKOUTS : categorizes
-    FITNESS_CHALLENGES ||--o{ USER_CHALLENGES : contains
-
-    USERS {
-        int id PK
-        varchar email UK
-        varchar password_hash
-        varchar full_name
-        varchar role
-        varchar status
-        int age
-        varchar gender
-        decimal weight_kg
-        decimal height_cm
-        varchar fitness_level
-        timestamp created_at
-    }
-
-    WORKOUT_CATEGORIES {
-        int id PK
-        varchar name UK
-        varchar description
-        varchar icon
-    }
-
-    WORKOUTS {
-        int id PK
-        int user_id FK
-        int category_id FK
-        varchar activity_name
-        int duration_minutes
-        int calories_burned
-        varchar intensity
-        date workout_date
-        text notes
-    }
-
-    FITNESS_GOALS {
-        int id PK
-        int user_id FK
-        varchar title
-        varchar goal_type
-        decimal target_value
-        decimal current_value
-        varchar unit
-        date target_date
-        varchar status
-    }
-
-    FITNESS_CHALLENGES {
-        int id PK
-        varchar title
-        text description
-        varchar activity_type
-        int target_days
-        date start_date
-        date end_date
-    }
-
-    USER_CHALLENGES {
-        int id PK
-        int user_id FK
-        int challenge_id FK
-        int progress_days
-        varchar status
-        timestamp joined_at
-    }
-
-    FITNESS_CONTENT {
-        int id PK
-        int author_id FK
-        varchar title
-        text content
-        varchar category
-        varchar status
-        text rejection_reason
-    }
-
-    APP_SETTINGS {
-        varchar setting_key PK
-        varchar setting_value
-        varchar description
-    }
-
-    AUDIT_LOGS {
-        int id PK
-        int user_id FK
-        varchar action
-        varchar entity_type
-        int entity_id
-        text details
-        varchar ip_address
-        timestamp created_at
-    }
-```
-
-## Features
-
-### Member features
-
-- **Account access:** Registration, login, logout, and session handling.
-- **Workout records:** Create, view, edit, and delete workouts. Records include details such as activity, duration, intensity, date, and notes.
-- **Workout search:** Search and filter records by supported criteria, including category, intensity, and date range; sorting is available for supported fields.
-- **Progress summaries:** View workout totals and activity charts, including daily duration and category breakdowns.
-- **Fitness goals:** Set targets and view calculated progress toward them.
-- **Challenges:** Browse challenges, join or leave them, record progress, and view challenge history.
-- **Recommendations:** Receive suggestions generated by application rules based on workout activity and goals. These suggestions are not medical advice.
-- **Profile:** Update profile information and change a password after verifying the current password.
-
-### Administrator features
-
-- Search and manage user accounts, including account status and roles.
-- Review and moderate fitness content.
-- Manage challenges and application settings.
-- View platform summaries.
-- Review audit records, with filters for the available event fields.
-
-## Security and Request Handling
-
-The codebase includes the following security-related components:
-
-- **BCrypt:** Passwords are stored as password hashes rather than plain text.
-- **Prepared statements:** JDBC queries use parameterized values to reduce SQL injection risk.
-- **CSRF protection:** `CsrfUtil` provides tokens for state-changing requests.
-- **Output escaping:** Validation utilities and JSTL output escaping help prevent unsafe HTML from being rendered.
-- **Authentication and authorization filters:** `AuthenticationFilter` checks authenticated access, while `AdminAuthorizationFilter` protects administrator routes.
-- **Session handling:** Session regeneration is used during authentication to help prevent session fixation.
-- **User data isolation:** Data-access operations should scope member-owned records to the current user.
-- **Application shutdown:** `AppLifecycleListener` manages the shutdown of shared resources such as the connection pool and audit worker.
-
-These components should still be tested in the intended environment before the application is exposed publicly.
-
-## Asynchronous Audit Logging
-
-`AsyncAuditLogger` uses a producer-consumer approach to write audit events outside the main request path.
+## Architecture & Security
 
 ```text
-HTTP request thread
-        |
-        | enqueue audit event
-        v
-BlockingQueue<AuditLog>
-        |
-        | consumed by worker
-        v
-PulseFit-AuditLogger-Worker
-        |
-        | JDBC insert
-        v
-audit_logs table
+Browser ──► EncodingFilter (CSP / Security Headers / Charset)
+        ──► AuthenticationFilter (Live ACTIVE status & maintenance gate)
+        ──► AdminAuthorizationFilter (Live ADMIN + ACTIVE re-check on /admin/*)
+        ──► Jakarta Servlets (Request validation & PRG redirects)
+        ──► Service Layer (Business rules & multi-DAO JDBC transactions)
+        ──► DAO Layer (PreparedStatements, pagination, strict user ownership)
+        ──► HikariCP Pool ──► MySQL 8+ / TiDB Cloud Starter (or dev-only H2)
 ```
 
-The implementation uses a thread-safe queue and lifecycle flags to coordinate the worker. `AppLifecycleListener` is responsible for managing the logger during application shutdown. Check the implementation for the queue capacity and shutdown behaviour when changing this component.
+- **Strict XSS Protection:** All JSP user/DB outputs use `<c:out>` / `fn:escapeXml`; all interactive scripts live in [`assets/js/app.js`](src/main/webapp/assets/js/app.js) with strict Content Security Policy headers (`script-src 'self' https://cdn.jsdelivr.net`).
+- **Health Probe:** `GET /health` returns JSON status (`200 UP` or `503 DEGRADED`) for container orchestrators and Render health checks.
+- **Graceful Lifecycle:** `AppLifecycleListener` configures `HttpOnly`/`SameSite=Lax` session cookies, drains `AsyncAuditLogger`, and closes `DBConnectionManager` HikariCP pools cleanly on shutdown.
 
-## Database configuration
+---
 
-The application uses HikariCP for pooled JDBC connections. Configure these environment variables before deploying:
+## Database & Environment Configuration
 
-| Variable | Purpose |
-|---|---|
-| `DB_URL` | JDBC URL for MySQL |
-| `DB_USER` | Database username |
-| `DB_PASSWORD` | Database password; never commit real credentials |
-| `DB_DRIVER` | JDBC driver class |
-| `DB_POOL_MAX_SIZE` | Maximum pool connections (default 10) |
-| `DB_POOL_MIN_IDLE` | Minimum idle connections (default 2) |
-| `APP_ENV` | Set to `production` for production deployment |
-| `DB_ALLOW_H2_FALLBACK` | Set `false` in production to prevent silent in-memory fallback |
+PulseFit targets **MySQL 8+** locally and **TiDB Cloud Starter** (distributed MySQL-compatible database over TLS port `4000`, **not** Oracle MySQL) for zero-cost persistent cloud deployment.
 
-For local development, H2 fallback is enabled by default if MySQL is unavailable. For production, set `APP_ENV=production` and `DB_ALLOW_H2_FALLBACK=false`. Set `DB_PASSWORD` in your shell or deployment secret store. The committed local properties file intentionally contains no password.
+Copy [`.env.example`](.env.example) or [`src/main/resources/db.properties.example`](src/main/resources/db.properties.example) for local setup. **Never commit real passwords.**
 
-Initialize MySQL with `database/schema.sql`, then optionally load `database/seed.sql`.
+| Environment Variable | Default (Dev) | Production Recommended | Notes |
+|---|---|---|---|
+| `APP_ENV` | `development` | `production` | Enables fail-closed DB & strict prod checks |
+| `DB_ALLOW_H2_FALLBACK` | `true` (dev) | `false` | Must be `false` in production |
+| `COOKIE_SECURE` | `false` (local HTTP) | `true` | Forces `Secure` flag behind HTTPS proxy |
+| `DB_URL` | `jdbc:mysql://localhost:3306/...` | TiDB TLS port `4000` JDBC URL | See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) |
+| `DB_USER` | `root` | `<tidb_user>` | Supplied via secret store |
+| `DB_PASSWORD` | _(empty)_ | `<tidb_password>` | Supplied via secret store |
+| `DB_POOL_MAX_SIZE` | `5` | `5` | Tuned for 512 MB Render Free containers |
+| `DB_POOL_MIN_IDLE` | `1` | `1` | Keeps pool lightweight |
 
-Example:
+### SQL Schema & Migrations
+- [`database/schema.sql`](database/schema.sql) — Full relational schema, `CHECK` constraints, foreign keys, and query indexes
+- [`database/migrations/V1__initial_schema.sql`](database/migrations/V1__initial_schema.sql) — Idempotent base tables
+- [`database/migrations/V2__constraints_and_indexes.sql`](database/migrations/V2__constraints_and_indexes.sql) — Non-destructive constraint & index upgrades
+- [`database/seed.sql`](database/seed.sql) — Production-safe baseline categories, baseline challenges, and `app_settings` (zero credentials)
+- [`database/seed.dev.sql`](database/seed.dev.sql) — **Local development only** sample users and activity data (**never** execute in production)
 
+---
+
+## Build, Test & Local Run
+
+### Prerequisites
+- Java 17+ (`JAVA_HOME` configured)
+- Maven 3.9+
+- Apache Tomcat 10.1+ (for standalone WAR deployment)
+- Optional locally: MySQL 8+ (if unavailable in `development` mode, embedded H2 fallback initializes automatically)
+
+### Run Tests & Build WAR
 ```bash
-export DB_URL='jdbc:mysql://localhost:3306/fitness_tracker_db?serverTimezone=UTC&characterEncoding=UTF-8'
-export DB_USER='fitness_app'
-export DB_PASSWORD='change-me'
-export APP_ENV='development'
+mvn clean test
+mvn clean package
 ```
+Produces `target/ROOT.war` and runs **41 JUnit 5 tests** across DAO, service orchestration, atomic workout-goal-challenge sync, RBAC/CSRF/XSS/redirect security, `AsyncAuditLogger` draining, and production fail-closed DB behavior.
 
-## Review 2 evidence and contribution workflow
+### Run Locally on Tomcat 10.1
+1. Copy `target/ROOT.war` into `<TOMCAT_HOME>/webapps/ROOT.war` (removing any stale `<TOMCAT_HOME>/webapps/ROOT` folder).
+2. Run `<TOMCAT_HOME>/bin/catalina.bat run` (Windows) or `run-server.ps1` with `APP_ENV=development`.
+3. Open `http://localhost:8080/` and verify `GET http://localhost:8080/health`.
 
-- **Project structure:** separate model, DAO, service, servlet, filter, listener and utility packages.
-- **Database design:** relational schema with primary keys, foreign keys, uniqueness constraints and indexes in `database/schema.sql`.
-- **Database connectivity:** JDBC through HikariCP, configurable MySQL credentials and an explicit development-only H2 fallback.
-- **Security:** BCrypt password hashing, prepared statements, CSRF validation, session renewal and role-based filters.
-- **Testing:** JUnit 5 tests for validation, password utilities, DAO operations, workout search and recommendation rules.
-- **Innovation:** progress analytics, rule-based fitness recommendations and asynchronous audit logging.
+---
 
-### Team collaboration
+## CI/CD & Cloud Deployment
 
-Team: **General Coders**. Use feature branches and pull requests so each contributor's work is traceable. Suggested workstreams are database/JDBC, backend/security, frontend/UX and QA/documentation. Replace these suggested workstreams with actual member names and contributions before submission; do not claim unverified contributions.
+- **CI Pipeline:** [`.github/workflows/maven.yml`](.github/workflows/maven.yml) runs `mvn clean test` and packages/verifies `target/ROOT.war` on pushes and PRs (`main`, `master`, `feature/**`).
+- **Docker & Render Blueprint:** [`Dockerfile`](Dockerfile) builds and runs `target/ROOT.war` on Tomcat 10.1 as non-root user `pulsefit`; [`render.yaml`](render.yaml) targets **Render Free** (`plan: free`, `healthCheckPath: /health`).
+- Full Render Free + TiDB Cloud Starter setup instructions and operational limits: **[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)**.
 
-### Continuous integration
-
-GitHub Actions runs `mvn clean test` on pushes and pull requests. Confirm the latest workflow is green before submission.
-
-## Testing
-
-The repository includes JUnit 5 tests, with H2 used for selected database tests. Test classes cover areas such as:
-
-- `WorkoutDAOTest` — workout data operations and ownership checks
-- `WorkoutSearchTest` — search, filtering, and sorting
-- `PasswordUtilTest` — password hashing behaviour
-- `ValidationUtilTest` — input validation and output sanitization
-- `RecommendationServiceTest` — recommendation rules
-- `UserTest` — user model calculations and role helpers
-
-Run the test suite from the project root with:
-
-```bash
-mvn test
-```
-
-Use the command output to confirm the current test result; results may differ as the code changes.
-
-## Project Files
-
-- `src/main/java/com/fitness/` — Java application code
-- `src/main/` — web resources and JSP views
-- `database/schema.sql` — database schema
-- `database/seed.sql` — sample records
-- `docs/PROJECT_SPEC.md` — project specification
-- `pom.xml` — Maven dependencies and build configuration
+---
 
 ## Team
 

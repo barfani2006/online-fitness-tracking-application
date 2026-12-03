@@ -1,0 +1,17 @@
+.git
+.github
+.gitignore
+.idea
+.vscode
+target
+*.log
+*.iml
+cookies.txt
+.env
+.env.*
+!.env.example
+run-server.ps1
+run-server.bat
+docs
+README.md
+src/main/resources/db.properties

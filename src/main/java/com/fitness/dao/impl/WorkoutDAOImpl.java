@@ -42,10 +42,19 @@ public class WorkoutDAOImpl implements WorkoutDAO {
 
     @Override
     public Optional<Workout> findById(Integer id) {
+        try (Connection conn = connectionProvider.getConnection()) {
+            return findById(conn, id);
+        } catch (SQLException e) {
+            logger.error("Error finding workout by id={}", id, e);
+            throw new DatabaseException("Failed to find workout.", e);
+        }
+    }
+
+    @Override
+    public Optional<Workout> findById(Connection conn, Integer id) {
         String sql = "SELECT w.*, c.name AS category_name FROM workouts w " +
                 "LEFT JOIN workout_categories c ON w.category_id = c.id WHERE w.id = ?";
-        try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
@@ -148,10 +157,19 @@ public class WorkoutDAOImpl implements WorkoutDAO {
 
     @Override
     public boolean update(Workout w) {
+        try (Connection conn = connectionProvider.getConnection()) {
+            return update(conn, w);
+        } catch (SQLException e) {
+            logger.error("Error updating workout id={}", w.getId(), e);
+            throw new DatabaseException("Failed to update workout.", e);
+        }
+    }
+
+    @Override
+    public boolean update(Connection conn, Workout w) {
         String sql = "UPDATE workouts SET category_id = ?, activity_name = ?, workout_date = ?, duration_minutes = ?, " +
                 "intensity = ?, calories_burned = ?, notes = ? WHERE id = ? AND user_id = ?";
-        try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             if (w.getCategoryId() != null) stmt.setInt(1, w.getCategoryId());
             else stmt.setNull(1, Types.INTEGER);
 
@@ -186,9 +204,18 @@ public class WorkoutDAOImpl implements WorkoutDAO {
 
     @Override
     public boolean deleteByIdAndUserId(int workoutId, int userId) {
+        try (Connection conn = connectionProvider.getConnection()) {
+            return deleteByIdAndUserId(conn, workoutId, userId);
+        } catch (SQLException e) {
+            logger.error("Error deleting workout id={} for user={}", workoutId, userId, e);
+            throw new DatabaseException("Failed to delete workout.", e);
+        }
+    }
+
+    @Override
+    public boolean deleteByIdAndUserId(Connection conn, int workoutId, int userId) {
         String sql = "DELETE FROM workouts WHERE id = ? AND user_id = ?";
-        try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, workoutId);
             stmt.setInt(2, userId);
             return stmt.executeUpdate() > 0;

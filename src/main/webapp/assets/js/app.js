@@ -403,5 +403,40 @@
                 }
             });
         }
+
+        // 4. Admin Platform Entities Overview Chart
+        const adminCanvas = document.getElementById('adminOverviewChart');
+        const adminData = readChartData(adminCanvas, 'adminOverviewData');
+        if (adminCanvas && Array.isArray(adminData) && adminData.length > 0) {
+            new window.Chart(adminCanvas.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: adminData.map(function (d) { return d.label; }),
+                    datasets: [{
+                        label: 'Platform Count',
+                        data: adminData.map(function (d) { return d.value; }),
+                        backgroundColor: [
+                            'rgba(210, 255, 45, 0.85)',
+                            'rgba(34, 197, 94, 0.85)',
+                            'rgba(56, 189, 248, 0.85)',
+                            'rgba(245, 158, 11, 0.85)',
+                            'rgba(251, 113, 133, 0.85)',
+                            'rgba(148, 163, 184, 0.85)'
+                        ],
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: animDuration },
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: tickColor }, grid: { color: gridColor } },
+                        y: { beginAtZero: true, ticks: { color: tickColor, precision: 0 }, grid: { color: gridColor } }
+                    }
+                }
+            });
+        }
     }
 }());

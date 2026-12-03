@@ -76,17 +76,22 @@ public class WorkoutServiceImpl implements WorkoutService {
         return 720;
     }
 
+    private int resolveAndValidateCalories(String activityName, Integer categoryId, LocalDate workoutDate,
+                                         Integer durationMinutes, WorkoutIntensity intensity, Integer caloriesBurned) {
+        Integer resolved = caloriesBurned;
+        if (resolved == null && durationMinutes != null) {
+            resolved = estimateCalories(categoryId, durationMinutes, intensity);
+        }
+        ValidationUtil.validateWorkout(activityName, durationMinutes, resolved, workoutDate, getMaxWorkoutDuration());
+        return resolved != null ? resolved : 0;
+    }
+
     @Override
     public Workout createWorkout(int userId, String activityName, Integer categoryId, LocalDate workoutDate,
                                  Integer durationMinutes, WorkoutIntensity intensity, Integer caloriesBurned, String notes) {
         WorkoutIntensity resolvedIntensity = intensity != null ? intensity : WorkoutIntensity.MEDIUM;
-        Integer resolvedCalories = caloriesBurned;
-        if (resolvedCalories == null && durationMinutes != null) {
-            resolvedCalories = estimateCalories(categoryId, durationMinutes, resolvedIntensity);
-        }
-
-        int maxDuration = getMaxWorkoutDuration();
-        ValidationUtil.validateWorkout(activityName, durationMinutes, resolvedCalories, workoutDate, maxDuration);
+        int finalCalories = resolveAndValidateCalories(
+                activityName, categoryId, workoutDate, durationMinutes, resolvedIntensity, caloriesBurned);
 
         Workout w = new Workout();
         w.setUserId(userId);
@@ -95,24 +100,34 @@ public class WorkoutServiceImpl implements WorkoutService {
         w.setWorkoutDate(workoutDate);
         w.setDurationMinutes(durationMinutes);
         w.setIntensity(resolvedIntensity);
-        w.setCaloriesBurned(resolvedCalories);
+        w.setCaloriesBurned(finalCalories);
         w.setNotes(notes != null ? notes.trim() : null);
 
+        return inTransaction(userId, "Failed to save workout.", conn -> {
+            workoutDAO.save(conn, w);
+            syncActiveGoals(conn, userId, 1, durationMinutes, finalCalories);
+            syncActiveChallenges(conn, userId, 1, durationMinutes, finalCalories);
+            return w;
+        });
+    }
+
+    @FunctionalInterface
+    private interface SqlWork<T> {
+        T execute(Connection conn) throws SQLException;
+    }
+
+    private <T> T inTransaction(int userId, String failureMessage, SqlWork<T> work) {
         Connection conn = null;
         try {
             conn = connectionProvider.getConnection();
             conn.setAutoCommit(false);
-
-            workoutDAO.save(conn, w);
-            syncActiveGoals(conn, userId, durationMinutes, resolvedCalories);
-            syncActiveChallenges(conn, userId, durationMinutes, resolvedCalories);
-
+            T result = work.execute(conn);
             conn.commit();
-            return w;
+            return result;
         } catch (SQLException e) {
             DBConnectionManager.rollbackQuietly(conn);
-            logger.error("Atomic transaction failed creating workout for user={}", userId, e);
-            throw new DatabaseException("Failed to save workout.", e);
+            logger.error("Atomic transaction failed for user={}: {}", userId, failureMessage, e);
+            throw new DatabaseException(failureMessage, e);
         } catch (RuntimeException e) {
             DBConnectionManager.rollbackQuietly(conn);
             throw e;
@@ -142,46 +157,52 @@ public class WorkoutServiceImpl implements WorkoutService {
         return (int) Math.max(0, Math.round(met * 70.0 * (durationMinutes / 60.0) * factor));
     }
 
-    private void syncActiveGoals(Connection conn, int userId, int durationMinutes, int caloriesBurned) {
+    private void syncActiveGoals(Connection conn, int userId, int countDelta, int durationDelta, int caloriesDelta) {
+        if (countDelta == 0 && durationDelta == 0 && caloriesDelta == 0) {
+            return;
+        }
         List<FitnessGoal> goals = goalDAO.findActiveByUserId(conn, userId);
         for (FitnessGoal g : goals) {
-            BigDecimal increment = BigDecimal.ZERO;
-            if (g.getGoalType() == GoalType.WORKOUT_COUNT) {
-                increment = BigDecimal.ONE;
-            } else if (g.getGoalType() == GoalType.TOTAL_DURATION) {
-                increment = new BigDecimal(durationMinutes);
-            } else if (g.getGoalType() == GoalType.CALORIES_BURNED) {
-                increment = new BigDecimal(caloriesBurned);
+            BigDecimal delta = BigDecimal.ZERO;
+            if (g.getGoalType() == GoalType.WORKOUT_COUNT && countDelta != 0) {
+                delta = new BigDecimal(countDelta);
+            } else if (g.getGoalType() == GoalType.TOTAL_DURATION && durationDelta != 0) {
+                delta = new BigDecimal(durationDelta);
+            } else if (g.getGoalType() == GoalType.CALORIES_BURNED && caloriesDelta != 0) {
+                delta = new BigDecimal(caloriesDelta);
             }
 
-            if (increment.compareTo(BigDecimal.ZERO) > 0) {
+            if (delta.compareTo(BigDecimal.ZERO) != 0) {
                 BigDecimal current = g.getCurrentValue() != null ? g.getCurrentValue() : BigDecimal.ZERO;
-                BigDecimal newTotal = current.add(increment);
+                BigDecimal newTotal = current.add(delta).max(BigDecimal.ZERO);
                 GoalStatus newStatus = (newTotal.compareTo(g.getTargetValue()) >= 0) ? GoalStatus.COMPLETED : GoalStatus.ACTIVE;
                 goalDAO.updateProgress(conn, g.getId(), userId, newTotal, newStatus);
             }
         }
     }
 
-    private void syncActiveChallenges(Connection conn, int userId, int durationMinutes, int caloriesBurned) {
+    private void syncActiveChallenges(Connection conn, int userId, int countDelta, int durationDelta, int caloriesDelta) {
+        if (countDelta == 0 && durationDelta == 0 && caloriesDelta == 0) {
+            return;
+        }
         List<UserChallenge> challenges = challengeDAO.findUserActiveChallenges(conn, userId);
         for (UserChallenge uc : challenges) {
-            int addProgress = 0;
+            int delta = 0;
             if (uc.getTargetMetric() != null) {
                 switch (uc.getTargetMetric()) {
                     case WORKOUT_COUNT:
-                        addProgress = 1;
+                        delta = countDelta;
                         break;
                     case TOTAL_MINUTES:
-                        addProgress = durationMinutes;
+                        delta = durationDelta;
                         break;
                     case CALORIES:
-                        addProgress = caloriesBurned;
+                        delta = caloriesDelta;
                         break;
                 }
             }
-            if (addProgress > 0) {
-                challengeDAO.updateChallengeProgress(conn, userId, uc.getChallengeId(), addProgress);
+            if (delta != 0) {
+                challengeDAO.updateChallengeProgress(conn, userId, uc.getChallengeId(), delta);
             }
         }
     }
@@ -189,35 +210,58 @@ public class WorkoutServiceImpl implements WorkoutService {
     @Override
     public boolean updateWorkout(int userId, int workoutId, String activityName, Integer categoryId, LocalDate workoutDate,
                                  Integer durationMinutes, WorkoutIntensity intensity, Integer caloriesBurned, String notes) {
-        Optional<Workout> existing = workoutDAO.findById(workoutId);
-        if (existing.isEmpty() || existing.get().getUserId() != userId) {
-            return false;
-        }
-
         WorkoutIntensity resolvedIntensity = intensity != null ? intensity : WorkoutIntensity.MEDIUM;
-        Integer resolvedCalories = caloriesBurned;
-        if (resolvedCalories == null && durationMinutes != null) {
-            resolvedCalories = estimateCalories(categoryId, durationMinutes, resolvedIntensity);
-        }
+        int finalCalories = resolveAndValidateCalories(
+                activityName, categoryId, workoutDate, durationMinutes, resolvedIntensity, caloriesBurned);
+        return inTransaction(userId, "Failed to update workout.", conn -> {
+            Optional<Workout> existing = workoutDAO.findById(conn, workoutId);
+            if (existing.isEmpty() || existing.get().getUserId() != userId) {
+                return false;
+            }
 
-        int maxDuration = getMaxWorkoutDuration();
-        ValidationUtil.validateWorkout(activityName, durationMinutes, resolvedCalories, workoutDate, maxDuration);
+            Workout prev = existing.get();
+            int prevDuration = prev.getDurationMinutes() != null ? prev.getDurationMinutes() : 0;
+            int prevCalories = prev.getCaloriesBurned() != null ? prev.getCaloriesBurned() : 0;
+            int durationDelta = durationMinutes - prevDuration;
+            int caloriesDelta = finalCalories - prevCalories;
 
-        Workout w = existing.get();
-        w.setCategoryId(categoryId);
-        w.setActivityName(activityName.trim());
-        w.setWorkoutDate(workoutDate);
-        w.setDurationMinutes(durationMinutes);
-        w.setIntensity(resolvedIntensity);
-        w.setCaloriesBurned(resolvedCalories);
-        w.setNotes(notes != null ? notes.trim() : null);
+            Workout w = new Workout();
+            w.setId(workoutId);
+            w.setUserId(userId);
+            w.setCategoryId(categoryId);
+            w.setActivityName(activityName.trim());
+            w.setWorkoutDate(workoutDate);
+            w.setDurationMinutes(durationMinutes);
+            w.setIntensity(resolvedIntensity);
+            w.setCaloriesBurned(finalCalories);
+            w.setNotes(notes != null ? notes.trim() : null);
 
-        return workoutDAO.update(w);
+            boolean updated = workoutDAO.update(conn, w);
+            if (updated) {
+                syncActiveGoals(conn, userId, 0, durationDelta, caloriesDelta);
+                syncActiveChallenges(conn, userId, 0, durationDelta, caloriesDelta);
+            }
+            return updated;
+        });
     }
 
     @Override
     public boolean deleteWorkout(int userId, int workoutId) {
-        return workoutDAO.deleteByIdAndUserId(workoutId, userId);
+        return inTransaction(userId, "Failed to delete workout.", conn -> {
+            Optional<Workout> existing = workoutDAO.findById(conn, workoutId);
+            if (existing.isEmpty() || existing.get().getUserId() != userId) {
+                return false;
+            }
+            Workout prev = existing.get();
+            boolean deleted = workoutDAO.deleteByIdAndUserId(conn, workoutId, userId);
+            if (deleted) {
+                int prevDuration = prev.getDurationMinutes() != null ? prev.getDurationMinutes() : 0;
+                int prevCalories = prev.getCaloriesBurned() != null ? prev.getCaloriesBurned() : 0;
+                syncActiveGoals(conn, userId, -1, -prevDuration, -prevCalories);
+                syncActiveChallenges(conn, userId, -1, -prevDuration, -prevCalories);
+            }
+            return deleted;
+        });
     }
 
     @Override
