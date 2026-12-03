@@ -1,5 +1,6 @@
 package com.fitness.servlet;
 
+import com.fitness.exception.DatabaseException;
 import com.fitness.model.User;
 import com.fitness.model.UserProgressSummary;
 import com.fitness.service.ProgressService;
@@ -56,8 +57,10 @@ public class ProgressServlet extends HttpServlet {
 
             req.getRequestDispatcher("/WEB-INF/views/workout/progress.jsp").forward(req, resp);
 
+        } catch (DatabaseException de) {
+            throw de;
         } catch (Exception e) {
-            logger.error("Error loading progress analytics", e);
+            logger.error("Error loading progress analytics for user={}", user.getId(), e);
             req.setAttribute("errorMessage", "Unable to compute fitness progress analytics.");
             req.getRequestDispatcher("/WEB-INF/views/error/500.jsp").forward(req, resp);
         }

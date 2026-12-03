@@ -6,6 +6,7 @@ import com.fitness.dao.WorkoutDAO;
 import com.fitness.dao.impl.ContentDAOImpl;
 import com.fitness.dao.impl.GoalDAOImpl;
 import com.fitness.dao.impl.WorkoutDAOImpl;
+import com.fitness.exception.DatabaseException;
 import com.fitness.model.ContentCategory;
 import com.fitness.model.FitnessContent;
 import com.fitness.model.FitnessGoal;
@@ -63,15 +64,14 @@ public class RecommendationServlet extends HttpServlet {
             List<Workout> recentWorkouts = workoutDAO.findRecentByUserId(userId, 10);
             List<FitnessGoal> activeGoals = goalDAO.findActiveByUserId(userId);
 
-            // Compute personalized rule-based suggestions
             List<FitnessRecommendation> recommendations = recommendationService.generateRecommendations(user, recentWorkouts, activeGoals);
 
-            // Fetch approved community educational content
             String categoryParam = req.getParameter("category");
             List<FitnessContent> articles;
-            if (categoryParam != null && !categoryParam.isEmpty()) {
+            if (categoryParam != null && !categoryParam.trim().isEmpty()) {
                 ContentCategory cat = ContentCategory.fromString(categoryParam);
                 articles = contentDAO.findApprovedByCategory(cat);
+                req.setAttribute("selectedCategory", cat.name());
             } else {
                 articles = contentDAO.findApprovedContent();
             }
@@ -79,7 +79,6 @@ public class RecommendationServlet extends HttpServlet {
             req.setAttribute("recommendations", recommendations);
             req.setAttribute("articles", articles);
             req.setAttribute("categories", ContentCategory.values());
-            req.setAttribute("selectedCategory", categoryParam);
             req.setAttribute("disclaimer", FitnessRecommendation.DISCLAIMER);
             req.setAttribute("activeNav", "recommendations");
             req.setAttribute("pageTitle", "Recommendations - PulseFit");
@@ -87,9 +86,11 @@ public class RecommendationServlet extends HttpServlet {
 
             req.getRequestDispatcher("/WEB-INF/views/user/recommendations.jsp").forward(req, resp);
 
+        } catch (DatabaseException de) {
+            throw de;
         } catch (Exception e) {
-            logger.error("Error generating recommendations", e);
-            req.setAttribute("errorMessage", "Unable to load recommendations at this time.");
+            logger.error("Error generating recommendations for user={}", user.getId(), e);
+            req.setAttribute("errorMessage", "Unable to load recommendations right now.");
             req.getRequestDispatcher("/WEB-INF/views/error/500.jsp").forward(req, resp);
         }
     }

@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * JDBC implementation of AuditLogDAO with prepared statements.
+ * JDBC implementation of AuditLogDAO with prepared statements, batch persistence, and pagination.
  */
 public class AuditLogDAOImpl implements AuditLogDAO {
 
@@ -45,7 +45,8 @@ public class AuditLogDAOImpl implements AuditLogDAO {
                 if (rs.next()) return Optional.of(mapResultSetToAuditLog(rs));
             }
         } catch (SQLException e) {
-            logger.error("Error finding audit log by id: {}", id, e);
+            logger.error("Error finding audit log by id={}", id, e);
+            throw new DatabaseException("Failed to retrieve audit record.", e);
         }
         return Optional.empty();
     }
@@ -57,42 +58,60 @@ public class AuditLogDAOImpl implements AuditLogDAO {
 
     @Override
     public List<AuditLog> findRecent(int limit) {
+        return findPaged(null, 0, limit);
+    }
+
+    @Override
+    public List<AuditLog> findByAction(String action, int limit) {
+        return findPaged(action, 0, limit);
+    }
+
+    @Override
+    public List<AuditLog> findPaged(String actionFilter, int offset, int limit) {
         List<AuditLog> list = new ArrayList<>();
-        String sql = "SELECT a.*, u.email AS user_email FROM audit_logs a " +
-                "LEFT JOIN users u ON a.user_id = u.id ORDER BY a.created_at DESC LIMIT ?";
+        boolean hasAction = actionFilter != null && !actionFilter.trim().isEmpty();
+        String sql = hasAction
+                ? "SELECT a.*, u.email AS user_email FROM audit_logs a LEFT JOIN users u ON a.user_id = u.id WHERE a.action = ? ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?"
+                : "SELECT a.*, u.email AS user_email FROM audit_logs a LEFT JOIN users u ON a.user_id = u.id ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?";
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setInt(1, limit);
+            int idx = 1;
+            if (hasAction) {
+                stmt.setString(idx++, actionFilter.trim());
+            }
+            stmt.setInt(idx++, Math.max(1, limit));
+            stmt.setInt(idx, Math.max(0, offset));
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     list.add(mapResultSetToAuditLog(rs));
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error retrieving recent audit logs", e);
-            throw new DatabaseException("Failed to fetch audit logs: " + e.getMessage(), e);
+            logger.error("Error retrieving audit logs", e);
+            throw new DatabaseException("Failed to fetch audit logs.", e);
         }
         return list;
     }
 
     @Override
-    public List<AuditLog> findByAction(String action, int limit) {
-        List<AuditLog> list = new ArrayList<>();
-        String sql = "SELECT a.*, u.email AS user_email FROM audit_logs a " +
-                "LEFT JOIN users u ON a.user_id = u.id WHERE a.action = ? ORDER BY a.created_at DESC LIMIT ?";
+    public int countLogs(String actionFilter) {
+        boolean hasAction = actionFilter != null && !actionFilter.trim().isEmpty();
+        String sql = hasAction
+                ? "SELECT COUNT(*) FROM audit_logs WHERE action = ?"
+                : "SELECT COUNT(*) FROM audit_logs";
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setString(1, action);
-            stmt.setInt(2, limit);
+            if (hasAction) {
+                stmt.setString(1, actionFilter.trim());
+            }
             try (ResultSet rs = stmt.executeQuery()) {
-                while (rs.next()) {
-                    list.add(mapResultSetToAuditLog(rs));
-                }
+                if (rs.next()) return rs.getInt(1);
             }
         } catch (SQLException e) {
-            logger.error("Error retrieving audit logs by action", e);
+            logger.error("Error counting audit logs", e);
+            throw new DatabaseException("Failed to count audit logs.", e);
         }
-        return list;
+        return 0;
     }
 
     @Override
@@ -101,18 +120,7 @@ public class AuditLogDAOImpl implements AuditLogDAO {
                 "VALUES (?, ?, ?, ?, ?, ?)";
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            if (log.getUserId() != null) stmt.setInt(1, log.getUserId());
-            else stmt.setNull(1, Types.INTEGER);
-
-            stmt.setString(2, log.getAction());
-            stmt.setString(3, log.getEntityType());
-
-            if (log.getEntityId() != null) stmt.setInt(4, log.getEntityId());
-            else stmt.setNull(4, Types.INTEGER);
-
-            stmt.setString(5, log.getDetails());
-            stmt.setString(6, log.getIpAddress());
-
+            bindStatement(stmt, log);
             stmt.executeUpdate();
             try (ResultSet gk = stmt.getGeneratedKeys()) {
                 if (gk.next()) log.setId(gk.getInt(1));
@@ -120,8 +128,56 @@ public class AuditLogDAOImpl implements AuditLogDAO {
             return log;
         } catch (SQLException e) {
             logger.error("Error saving audit log", e);
-            throw new DatabaseException("Failed to save audit log: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to persist audit log.", e);
         }
+    }
+
+    @Override
+    public void saveBatch(List<AuditLog> logs) {
+        if (logs == null || logs.isEmpty()) {
+            return;
+        }
+        String sql = "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details, ip_address) " +
+                "VALUES (?, ?, ?, ?, ?, ?)";
+        Connection conn = null;
+        try {
+            conn = connectionProvider.getConnection();
+            conn.setAutoCommit(false);
+            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                for (AuditLog log : logs) {
+                    bindStatement(stmt, log);
+                    stmt.addBatch();
+                }
+                stmt.executeBatch();
+            }
+            conn.commit();
+        } catch (SQLException e) {
+            DBConnectionManager.rollbackQuietly(conn);
+            logger.error("Error batch-saving {} audit logs", logs.size(), e);
+            throw new DatabaseException("Failed to flush audit logs.", e);
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.setAutoCommit(true);
+                    conn.close();
+                } catch (SQLException ignored) {
+                }
+            }
+        }
+    }
+
+    private void bindStatement(PreparedStatement stmt, AuditLog log) throws SQLException {
+        if (log.getUserId() != null) stmt.setInt(1, log.getUserId());
+        else stmt.setNull(1, Types.INTEGER);
+
+        stmt.setString(2, log.getAction());
+        stmt.setString(3, log.getEntityType() != null ? log.getEntityType() : "SYSTEM");
+
+        if (log.getEntityId() != null) stmt.setInt(4, log.getEntityId());
+        else stmt.setNull(4, Types.INTEGER);
+
+        stmt.setString(5, log.getDetails());
+        stmt.setString(6, log.getIpAddress());
     }
 
     @Override
@@ -137,22 +193,14 @@ public class AuditLogDAOImpl implements AuditLogDAO {
             stmt.setInt(1, id);
             return stmt.executeUpdate() > 0;
         } catch (SQLException e) {
-            logger.error("Error deleting audit log: {}", id, e);
-            throw new DatabaseException("Failed to delete audit log: " + e.getMessage(), e);
+            logger.error("Error deleting audit log id={}", id, e);
+            throw new DatabaseException("Failed to delete audit log.", e);
         }
     }
 
     @Override
     public int countTotalLogs() {
-        String sql = "SELECT COUNT(*) FROM audit_logs";
-        try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql);
-             ResultSet rs = stmt.executeQuery()) {
-            if (rs.next()) return rs.getInt(1);
-        } catch (SQLException e) {
-            logger.error("Error counting audit logs", e);
-        }
-        return 0;
+        return countLogs(null);
     }
 
     private AuditLog mapResultSetToAuditLog(ResultSet rs) throws SQLException {

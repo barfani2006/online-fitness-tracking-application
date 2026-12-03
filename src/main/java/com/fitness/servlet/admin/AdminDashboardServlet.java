@@ -10,6 +10,7 @@ import com.fitness.dao.impl.ContentDAOImpl;
 import com.fitness.dao.impl.GoalDAOImpl;
 import com.fitness.dao.impl.UserDAOImpl;
 import com.fitness.dao.impl.WorkoutDAOImpl;
+import com.fitness.exception.DatabaseException;
 import com.fitness.listener.SessionListener;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -24,7 +25,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Controller for Administrator Dashboard presenting platform-wide activity statistics, user volume, and pending tasks.
+ * Controller for Administrator Dashboard presenting platform-wide activity statistics and pending tasks.
  */
 @WebServlet(name = "AdminDashboardServlet", urlPatterns = {"/admin/dashboard"})
 public class AdminDashboardServlet extends HttpServlet {
@@ -73,6 +74,8 @@ public class AdminDashboardServlet extends HttpServlet {
 
             req.getRequestDispatcher("/WEB-INF/views/admin/dashboard.jsp").forward(req, resp);
 
+        } catch (DatabaseException de) {
+            throw de;
         } catch (Exception e) {
             logger.error("Error loading admin dashboard", e);
             req.setAttribute("errorMessage", "Failed to load administrative overview statistics.");

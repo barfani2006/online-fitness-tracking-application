@@ -19,6 +19,12 @@ public interface ContentDAO extends GenericDAO<FitnessContent, Integer> {
 
     List<FitnessContent> findAllWithStatus(ContentStatus status);
 
+    List<FitnessContent> findPaged(ContentStatus status, int offset, int limit);
+
+    int countByStatus(ContentStatus status);
+
+    List<FitnessContent> findByAuthorId(int authorId);
+
     boolean updateStatus(int contentId, ContentStatus status, String rejectionReason);
 
     int countPendingContent();

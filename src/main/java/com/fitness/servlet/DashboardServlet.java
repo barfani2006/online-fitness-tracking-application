@@ -6,6 +6,7 @@ import com.fitness.dao.WorkoutDAO;
 import com.fitness.dao.impl.ChallengeDAOImpl;
 import com.fitness.dao.impl.GoalDAOImpl;
 import com.fitness.dao.impl.WorkoutDAOImpl;
+import com.fitness.exception.DatabaseException;
 import com.fitness.model.FitnessGoal;
 import com.fitness.model.FitnessRecommendation;
 import com.fitness.model.User;
@@ -13,6 +14,7 @@ import com.fitness.model.UserChallenge;
 import com.fitness.model.Workout;
 import com.fitness.service.RecommendationService;
 import com.fitness.service.impl.RuleBasedRecommendationService;
+import com.fitness.util.CsrfUtil;
 import com.google.gson.Gson;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -28,7 +30,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Controller preparing user dashboard overview, statistics, active goals, and recommendations.
+ * Controller preparing user dashboard overview, statistics, weekly trends, active goals, and recommendations.
  */
 @WebServlet(name = "DashboardServlet", urlPatterns = {"/dashboard"})
 public class DashboardServlet extends HttpServlet {
@@ -59,6 +61,7 @@ public class DashboardServlet extends HttpServlet {
             resp.sendRedirect(req.getContextPath() + "/login");
             return;
         }
+        CsrfUtil.generateToken(session);
 
         try {
             int userId = user.getId();
@@ -76,21 +79,27 @@ public class DashboardServlet extends HttpServlet {
             req.setAttribute("recommendations", recommendations);
             req.setAttribute("weeklyTrendsJson", gson.toJson(weeklyTrends));
             req.setAttribute("activeNav", "dashboard");
-            req.setAttribute("pageTitle", "User Dashboard - PulseFit");
+            req.setAttribute("pageTitle", "Dashboard - PulseFit");
             req.setAttribute("pageHeading", "Overview & Recent Activity");
 
-            // Transfer flash notifications
             String flashSuccess = (String) session.getAttribute("flashSuccess");
             if (flashSuccess != null) {
                 req.setAttribute("successMessage", flashSuccess);
                 session.removeAttribute("flashSuccess");
             }
+            String flashError = (String) session.getAttribute("flashError");
+            if (flashError != null) {
+                req.setAttribute("errorMessage", flashError);
+                session.removeAttribute("flashError");
+            }
 
             req.getRequestDispatcher("/WEB-INF/views/user/dashboard.jsp").forward(req, resp);
 
+        } catch (DatabaseException de) {
+            throw de;
         } catch (Exception e) {
-            logger.error("Error populating user dashboard", e);
-            req.setAttribute("errorMessage", "Unable to load dashboard data. Please check database connection.");
+            logger.error("Error populating user dashboard for user={}", user.getId(), e);
+            req.setAttribute("errorMessage", "Unable to load dashboard data right now.");
             req.getRequestDispatcher("/WEB-INF/views/error/500.jsp").forward(req, resp);
         }
     }

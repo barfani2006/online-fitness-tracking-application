@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * JDBC implementation of ContentDAO with prepared statements.
+ * JDBC implementation of ContentDAO with prepared statements and pagination.
  */
 public class ContentDAOImpl implements ContentDAO {
 
@@ -37,8 +37,8 @@ public class ContentDAOImpl implements ContentDAO {
 
     @Override
     public Optional<FitnessContent> findById(Integer id) {
-        String sql = "SELECT c.*, u.full_name AS author_name FROM fitness_content c " +
-                "JOIN users u ON c.author_id = u.id WHERE c.id = ?";
+        String sql = "SELECT c.*, COALESCE(u.full_name, 'PulseFit Team') AS author_name FROM fitness_content c " +
+                "LEFT JOIN users u ON c.author_id = u.id WHERE c.id = ?";
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
@@ -48,35 +48,22 @@ public class ContentDAOImpl implements ContentDAO {
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error finding content by id: {}", id, e);
-            throw new DatabaseException("Failed to find content: " + e.getMessage(), e);
+            logger.error("Error finding content by id={}", id, e);
+            throw new DatabaseException("Failed to retrieve content.", e);
         }
         return Optional.empty();
     }
 
     @Override
     public List<FitnessContent> findAll() {
-        List<FitnessContent> list = new ArrayList<>();
-        String sql = "SELECT c.*, u.full_name AS author_name FROM fitness_content c " +
-                "JOIN users u ON c.author_id = u.id ORDER BY c.created_at DESC";
-        try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql);
-             ResultSet rs = stmt.executeQuery()) {
-            while (rs.next()) {
-                list.add(mapResultSetToContent(rs));
-            }
-        } catch (SQLException e) {
-            logger.error("Error fetching all content", e);
-            throw new DatabaseException("Failed to retrieve content: " + e.getMessage(), e);
-        }
-        return list;
+        return findPaged(null, 0, 100);
     }
 
     @Override
     public List<FitnessContent> findApprovedContent() {
         List<FitnessContent> list = new ArrayList<>();
-        String sql = "SELECT c.*, u.full_name AS author_name FROM fitness_content c " +
-                "JOIN users u ON c.author_id = u.id WHERE c.status = 'APPROVED' ORDER BY c.created_at DESC";
+        String sql = "SELECT c.*, COALESCE(u.full_name, 'PulseFit Team') AS author_name FROM fitness_content c " +
+                "LEFT JOIN users u ON c.author_id = u.id WHERE c.status = 'APPROVED' ORDER BY c.created_at DESC LIMIT 100";
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql);
              ResultSet rs = stmt.executeQuery()) {
@@ -85,7 +72,7 @@ public class ContentDAOImpl implements ContentDAO {
             }
         } catch (SQLException e) {
             logger.error("Error fetching approved content", e);
-            throw new DatabaseException("Failed to retrieve approved articles: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to retrieve approved articles.", e);
         }
         return list;
     }
@@ -93,8 +80,8 @@ public class ContentDAOImpl implements ContentDAO {
     @Override
     public List<FitnessContent> findApprovedByCategory(ContentCategory category) {
         List<FitnessContent> list = new ArrayList<>();
-        String sql = "SELECT c.*, u.full_name AS author_name FROM fitness_content c " +
-                "JOIN users u ON c.author_id = u.id WHERE c.status = 'APPROVED' AND c.category = ? ORDER BY c.created_at DESC";
+        String sql = "SELECT c.*, COALESCE(u.full_name, 'PulseFit Team') AS author_name FROM fitness_content c " +
+                "LEFT JOIN users u ON c.author_id = u.id WHERE c.status = 'APPROVED' AND c.category = ? ORDER BY c.created_at DESC LIMIT 100";
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, category.name());
@@ -105,7 +92,7 @@ public class ContentDAOImpl implements ContentDAO {
             }
         } catch (SQLException e) {
             logger.error("Error fetching content by category", e);
-            throw new DatabaseException("Failed to filter content: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to filter content.", e);
         }
         return list;
     }
@@ -117,20 +104,77 @@ public class ContentDAOImpl implements ContentDAO {
 
     @Override
     public List<FitnessContent> findAllWithStatus(ContentStatus status) {
+        return findPaged(status, 0, 100);
+    }
+
+    @Override
+    public List<FitnessContent> findPaged(ContentStatus status, int offset, int limit) {
         List<FitnessContent> list = new ArrayList<>();
-        String sql = "SELECT c.*, u.full_name AS author_name FROM fitness_content c " +
-                "JOIN users u ON c.author_id = u.id WHERE c.status = ? ORDER BY c.created_at ASC";
+        StringBuilder sql = new StringBuilder(
+                "SELECT c.*, COALESCE(u.full_name, 'PulseFit Team') AS author_name FROM fitness_content c " +
+                "LEFT JOIN users u ON c.author_id = u.id "
+        );
+        if (status != null) {
+            sql.append("WHERE c.status = ? ORDER BY c.created_at ASC LIMIT ? OFFSET ?");
+        } else {
+            sql.append("ORDER BY c.created_at DESC LIMIT ? OFFSET ?");
+        }
         try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setString(1, status.name());
+             PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            if (status != null) {
+                stmt.setString(idx++, status.name());
+            }
+            stmt.setInt(idx++, Math.max(1, limit));
+            stmt.setInt(idx, Math.max(0, offset));
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     list.add(mapResultSetToContent(rs));
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error fetching content by status: {}", status, e);
-            throw new DatabaseException("Failed to retrieve content: " + e.getMessage(), e);
+            logger.error("Error fetching paged content", e);
+            throw new DatabaseException("Failed to retrieve content.", e);
+        }
+        return list;
+    }
+
+    @Override
+    public int countByStatus(ContentStatus status) {
+        String sql = status != null
+                ? "SELECT COUNT(*) FROM fitness_content WHERE status = ?"
+                : "SELECT COUNT(*) FROM fitness_content";
+        try (Connection conn = connectionProvider.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            if (status != null) {
+                stmt.setString(1, status.name());
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting content by status", e);
+            throw new DatabaseException("Failed to count content.", e);
+        }
+        return 0;
+    }
+
+    @Override
+    public List<FitnessContent> findByAuthorId(int authorId) {
+        List<FitnessContent> list = new ArrayList<>();
+        String sql = "SELECT c.*, COALESCE(u.full_name, 'PulseFit Team') AS author_name FROM fitness_content c " +
+                "LEFT JOIN users u ON c.author_id = u.id WHERE c.author_id = ? ORDER BY c.created_at DESC LIMIT 50";
+        try (Connection conn = connectionProvider.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, authorId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapResultSetToContent(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching submissions for author={}", authorId, e);
+            throw new DatabaseException("Failed to retrieve your submissions.", e);
         }
         return list;
     }
@@ -153,7 +197,7 @@ public class ContentDAOImpl implements ContentDAO {
             return c;
         } catch (SQLException e) {
             logger.error("Error saving content", e);
-            throw new DatabaseException("Failed to save content: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to save content.", e);
         }
     }
 
@@ -170,8 +214,8 @@ public class ContentDAOImpl implements ContentDAO {
             stmt.setInt(6, c.getId());
             return stmt.executeUpdate() > 0;
         } catch (SQLException e) {
-            logger.error("Error updating content: {}", c.getId(), e);
-            throw new DatabaseException("Failed to update content: " + e.getMessage(), e);
+            logger.error("Error updating content id={}", c.getId(), e);
+            throw new DatabaseException("Failed to update content.", e);
         }
     }
 
@@ -185,8 +229,8 @@ public class ContentDAOImpl implements ContentDAO {
             stmt.setInt(3, contentId);
             return stmt.executeUpdate() > 0;
         } catch (SQLException e) {
-            logger.error("Error updating content status: {}", contentId, e);
-            throw new DatabaseException("Failed to update status: " + e.getMessage(), e);
+            logger.error("Error updating content status id={}", contentId, e);
+            throw new DatabaseException("Failed to update content status.", e);
         }
     }
 
@@ -198,35 +242,19 @@ public class ContentDAOImpl implements ContentDAO {
             stmt.setInt(1, id);
             return stmt.executeUpdate() > 0;
         } catch (SQLException e) {
-            logger.error("Error deleting content: {}", id, e);
-            throw new DatabaseException("Failed to delete content: " + e.getMessage(), e);
+            logger.error("Error deleting content id={}", id, e);
+            throw new DatabaseException("Failed to delete content.", e);
         }
     }
 
     @Override
     public int countPendingContent() {
-        String sql = "SELECT COUNT(*) FROM fitness_content WHERE status = 'PENDING'";
-        try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql);
-             ResultSet rs = stmt.executeQuery()) {
-            if (rs.next()) return rs.getInt(1);
-        } catch (SQLException e) {
-            logger.error("Error counting pending content", e);
-        }
-        return 0;
+        return countByStatus(ContentStatus.PENDING);
     }
 
     @Override
     public int countApprovedContent() {
-        String sql = "SELECT COUNT(*) FROM fitness_content WHERE status = 'APPROVED'";
-        try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql);
-             ResultSet rs = stmt.executeQuery()) {
-            if (rs.next()) return rs.getInt(1);
-        } catch (SQLException e) {
-            logger.error("Error counting approved content", e);
-        }
-        return 0;
+        return countByStatus(ContentStatus.APPROVED);
     }
 
     private FitnessContent mapResultSetToContent(ResultSet rs) throws SQLException {

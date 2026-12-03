@@ -13,5 +13,11 @@ public interface AuditLogDAO extends GenericDAO<AuditLog, Integer> {
 
     List<AuditLog> findByAction(String action, int limit);
 
+    List<AuditLog> findPaged(String actionFilter, int offset, int limit);
+
+    int countLogs(String actionFilter);
+
     int countTotalLogs();
+
+    void saveBatch(List<AuditLog> logs);
 }

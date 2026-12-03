@@ -2,12 +2,14 @@ package com.fitness.servlet.admin;
 
 import com.fitness.dao.UserDAO;
 import com.fitness.dao.impl.UserDAOImpl;
+import com.fitness.exception.DatabaseException;
 import com.fitness.exception.ValidationException;
 import com.fitness.model.FitnessLevel;
 import com.fitness.model.Gender;
 import com.fitness.model.User;
 import com.fitness.model.UserRole;
 import com.fitness.model.UserStatus;
+import com.fitness.util.AsyncAuditLogger;
 import com.fitness.util.CsrfUtil;
 import com.fitness.util.PasswordUtil;
 import com.fitness.util.ValidationUtil;
@@ -21,12 +23,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Controller for Administrator User Management: listing, searching, editing, role assignment, status toggling, and deletion.
+ * Controller for Administrator User Management with validation, self-protection, and audit logging.
  */
 @WebServlet(name = "AdminUserServlet", urlPatterns = {"/admin/users", "/admin/users/*"})
 public class AdminUserServlet extends HttpServlet {
@@ -65,16 +66,17 @@ public class AdminUserServlet extends HttpServlet {
 
         int page = 1;
         int pageSize = 10;
-        if (pageStr != null && !pageStr.isEmpty()) {
-            try {
-                page = Math.max(1, Integer.parseInt(pageStr));
-            } catch (NumberFormatException ignored) {
-            }
+        Integer parsedPage = ValidationUtil.parsePositiveIntOrNull(pageStr);
+        if (parsedPage != null) {
+            page = parsedPage;
         }
-        int offset = (page - 1) * pageSize;
 
         int totalCount = userDAO.countUsers(query, role, status);
         int totalPages = (int) Math.ceil((double) totalCount / pageSize);
+        if (totalPages > 0 && page > totalPages) {
+            page = totalPages;
+        }
+        int offset = (page - 1) * pageSize;
         List<User> users = userDAO.searchUsers(query, role, status, offset, pageSize);
 
         req.setAttribute("users", users);
@@ -92,6 +94,7 @@ public class AdminUserServlet extends HttpServlet {
 
         HttpSession session = req.getSession(false);
         if (session != null) {
+            CsrfUtil.generateToken(session);
             String flashSuccess = (String) session.getAttribute("flashSuccess");
             if (flashSuccess != null) {
                 req.setAttribute("successMessage", flashSuccess);
@@ -120,43 +123,39 @@ public class AdminUserServlet extends HttpServlet {
     }
 
     private void showEditUserForm(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
-        String idStr = req.getParameter("id");
-        if (idStr == null || idStr.isEmpty()) {
+        Integer userId = ValidationUtil.parsePositiveIntOrNull(req.getParameter("id"));
+        if (userId == null) {
             resp.sendRedirect(req.getContextPath() + "/admin/users");
             return;
         }
 
-        try {
-            int userId = Integer.parseInt(idStr);
-            Optional<User> userOpt = userDAO.findById(userId);
-            if (userOpt.isEmpty()) {
-                req.getSession().setAttribute("flashError", "User not found.");
-                resp.sendRedirect(req.getContextPath() + "/admin/users");
-                return;
-            }
-
-            req.setAttribute("targetUser", userOpt.get());
-            req.setAttribute("isEdit", true);
-            req.setAttribute("roles", UserRole.values());
-            req.setAttribute("statuses", UserStatus.values());
-            req.setAttribute("fitnessLevels", FitnessLevel.values());
-            req.setAttribute("genders", Gender.values());
-            req.setAttribute("activeNav", "admin-users");
-            req.setAttribute("pageTitle", "Edit User - Admin Console");
-            req.setAttribute("pageHeading", "Modify User Account Details");
-            CsrfUtil.generateToken(req.getSession(true));
-            req.getRequestDispatcher("/WEB-INF/views/admin/users/form.jsp").forward(req, resp);
-
-        } catch (NumberFormatException e) {
+        Optional<User> userOpt = userDAO.findById(userId);
+        if (userOpt.isEmpty()) {
+            req.getSession().setAttribute("flashError", "User not found.");
             resp.sendRedirect(req.getContextPath() + "/admin/users");
+            return;
         }
+
+        req.setAttribute("targetUser", userOpt.get());
+        req.setAttribute("isEdit", true);
+        req.setAttribute("roles", UserRole.values());
+        req.setAttribute("statuses", UserStatus.values());
+        req.setAttribute("fitnessLevels", FitnessLevel.values());
+        req.setAttribute("genders", Gender.values());
+        req.setAttribute("activeNav", "admin-users");
+        req.setAttribute("pageTitle", "Edit User - Admin Console");
+        req.setAttribute("pageHeading", "Modify User Account Details");
+        CsrfUtil.generateToken(req.getSession(true));
+        req.getRequestDispatcher("/WEB-INF/views/admin/users/form.jsp").forward(req, resp);
     }
 
     @Override
     protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
         HttpSession session = req.getSession(false);
         if (!CsrfUtil.isValidToken(req)) {
-            session.setAttribute("flashError", "Security validation failed (invalid CSRF token).");
+            if (session != null) {
+                session.setAttribute("flashError", "Security validation failed. Please refresh and try again.");
+            }
             resp.sendRedirect(req.getContextPath() + "/admin/users");
             return;
         }
@@ -183,14 +182,14 @@ public class AdminUserServlet extends HttpServlet {
             String roleStr = req.getParameter("role");
             String statusStr = req.getParameter("status");
 
-            if (fullName == null || fullName.trim().length() < 2) {
-                throw new ValidationException("Full name must be at least 2 characters.");
+            if (fullName == null || fullName.trim().length() < 2 || fullName.trim().length() > 100) {
+                throw new ValidationException("Full name must be between 2 and 100 characters.");
             }
             if (!ValidationUtil.isValidEmail(email)) {
-                throw new ValidationException("Invalid email format.");
+                throw new ValidationException("Please provide a valid email address.");
             }
             if (!ValidationUtil.isValidPassword(password)) {
-                throw new ValidationException("Password must be at least 8 chars with letters & digits.");
+                throw new ValidationException("Password must be at least 8 characters with letters and digits.");
             }
             if (userDAO.emailExists(email)) {
                 throw new ValidationException("A user with this email already exists.");
@@ -204,25 +203,32 @@ public class AdminUserServlet extends HttpServlet {
             user.setStatus(UserStatus.fromString(statusStr));
 
             userDAO.save(user);
-            logger.info("Admin created new user account: id={}, email={}", user.getId(), user.getEmail());
+            logger.info("Admin created user account id={} role={}", user.getId(), user.getRole());
             User admin = (User) req.getSession().getAttribute("currentUser");
-            com.fitness.util.AsyncAuditLogger.getInstance().log(admin != null ? admin.getId() : null,
+            AsyncAuditLogger.getInstance().log(admin != null ? admin.getId() : null,
                     "USER_CREATED", "User", user.getId(),
-                    "Admin created user " + user.getEmail() + " (" + user.getRole() + ")", req.getRemoteAddr());
+                    "Admin created user #" + user.getId() + " (" + user.getRole() + ")", req.getRemoteAddr());
             req.getSession().setAttribute("flashSuccess", "User account created successfully.");
 
         } catch (ValidationException ve) {
             req.getSession().setAttribute("flashError", ve.getMessage());
+        } catch (DatabaseException de) {
+            throw de;
         } catch (Exception e) {
             logger.error("Error creating user as admin", e);
-            req.getSession().setAttribute("flashError", "Failed to create user: " + e.getMessage());
+            req.getSession().setAttribute("flashError", "Failed to create user account.");
         }
         resp.sendRedirect(req.getContextPath() + "/admin/users");
     }
 
     private void handleUpdateUser(HttpServletRequest req, HttpServletResponse resp) throws IOException {
         try {
-            int userId = Integer.parseInt(req.getParameter("id"));
+            Integer userId = ValidationUtil.parsePositiveIntOrNull(req.getParameter("id"));
+            if (userId == null) {
+                req.getSession().setAttribute("flashError", "Invalid user identifier.");
+                resp.sendRedirect(req.getContextPath() + "/admin/users");
+                return;
+            }
             Optional<User> existingOpt = userDAO.findById(userId);
             if (existingOpt.isEmpty()) {
                 req.getSession().setAttribute("flashError", "User not found.");
@@ -233,22 +239,47 @@ public class AdminUserServlet extends HttpServlet {
             User user = existingOpt.get();
             String fullName = req.getParameter("fullName");
             String email = req.getParameter("email");
-            String roleStr = req.getParameter("role");
-            String statusStr = req.getParameter("status");
+            UserRole newRole = UserRole.fromString(req.getParameter("role"));
+            UserStatus newStatus = UserStatus.fromString(req.getParameter("status"));
+
+            if (fullName == null || fullName.trim().length() < 2 || fullName.trim().length() > 100) {
+                throw new ValidationException("Full name must be between 2 and 100 characters.");
+            }
+            if (!ValidationUtil.isValidEmail(email)) {
+                throw new ValidationException("Please provide a valid email address.");
+            }
+            String normalizedEmail = email.trim().toLowerCase();
+            if (!normalizedEmail.equalsIgnoreCase(user.getEmail()) && userDAO.emailExists(normalizedEmail)) {
+                throw new ValidationException("Another account already uses this email address.");
+            }
+
+            User admin = (User) req.getSession().getAttribute("currentUser");
+            if (admin != null && admin.getId().equals(userId)) {
+                if (newRole != UserRole.ADMIN) {
+                    throw new ValidationException("You cannot revoke your own administrator role.");
+                }
+                if (newStatus != UserStatus.ACTIVE) {
+                    throw new ValidationException("You cannot deactivate your own active administrator account.");
+                }
+            }
 
             user.setFullName(fullName.trim());
-            user.setEmail(email.trim().toLowerCase());
-            user.setRole(UserRole.fromString(roleStr));
-            user.setStatus(UserStatus.fromString(statusStr));
+            user.setEmail(normalizedEmail);
+            user.setRole(newRole);
+            user.setStatus(newStatus);
 
             userDAO.update(user);
-            logger.info("Admin updated user details: id={}", user.getId());
-            User admin = (User) req.getSession().getAttribute("currentUser");
-            com.fitness.util.AsyncAuditLogger.getInstance().log(admin != null ? admin.getId() : null,
+            logger.info("Admin updated user id={}", user.getId());
+            AsyncAuditLogger.getInstance().log(admin != null ? admin.getId() : null,
                     "USER_UPDATED", "User", user.getId(),
-                    "Admin updated user " + user.getEmail() + " (Role: " + user.getRole() + ", Status: " + user.getStatus() + ")", req.getRemoteAddr());
+                    "Admin updated user #" + user.getId() + " (Role: " + user.getRole() + ", Status: " + user.getStatus() + ")",
+                    req.getRemoteAddr());
             req.getSession().setAttribute("flashSuccess", "User updated successfully.");
 
+        } catch (ValidationException ve) {
+            req.getSession().setAttribute("flashError", ve.getMessage());
+        } catch (DatabaseException de) {
+            throw de;
         } catch (Exception e) {
             logger.error("Error updating user", e);
             req.getSession().setAttribute("flashError", "Failed to update user.");
@@ -258,19 +289,34 @@ public class AdminUserServlet extends HttpServlet {
 
     private void handleToggleStatus(HttpServletRequest req, HttpServletResponse resp) throws IOException {
         try {
-            int userId = Integer.parseInt(req.getParameter("id"));
+            Integer userId = ValidationUtil.parsePositiveIntOrNull(req.getParameter("id"));
+            if (userId == null) {
+                req.getSession().setAttribute("flashError", "Invalid user identifier.");
+                resp.sendRedirect(req.getContextPath() + "/admin/users");
+                return;
+            }
+            User admin = (User) req.getSession().getAttribute("currentUser");
+            if (admin != null && admin.getId().equals(userId)) {
+                req.getSession().setAttribute("flashError", "You cannot deactivate your own administrator account.");
+                resp.sendRedirect(req.getContextPath() + "/admin/users");
+                return;
+            }
+
             Optional<User> existingOpt = userDAO.findById(userId);
             if (existingOpt.isPresent()) {
                 User user = existingOpt.get();
                 UserStatus newStatus = (user.getStatus() == UserStatus.ACTIVE) ? UserStatus.INACTIVE : UserStatus.ACTIVE;
                 userDAO.updateStatus(userId, newStatus);
-                logger.info("Admin toggled user status: id={}, newStatus={}", userId, newStatus);
-                User admin = (User) req.getSession().getAttribute("currentUser");
-                com.fitness.util.AsyncAuditLogger.getInstance().log(admin != null ? admin.getId() : null,
+                logger.info("Admin toggled user status id={} newStatus={}", userId, newStatus);
+                AsyncAuditLogger.getInstance().log(admin != null ? admin.getId() : null,
                         "USER_STATUS_CHANGED", "User", userId,
-                        "Admin changed user status for " + user.getEmail() + " to " + newStatus, req.getRemoteAddr());
-                req.getSession().setAttribute("flashSuccess", "User status changed to " + newStatus);
+                        "Changed account #" + userId + " status to " + newStatus, req.getRemoteAddr());
+                req.getSession().setAttribute("flashSuccess", "User status changed to " + newStatus + ".");
+            } else {
+                req.getSession().setAttribute("flashError", "User not found.");
             }
+        } catch (DatabaseException de) {
+            throw de;
         } catch (Exception e) {
             logger.error("Error toggling user status", e);
             req.getSession().setAttribute("flashError", "Failed to toggle user status.");
@@ -280,24 +326,34 @@ public class AdminUserServlet extends HttpServlet {
 
     private void handleDeleteUser(HttpServletRequest req, HttpServletResponse resp) throws IOException {
         try {
-            int userId = Integer.parseInt(req.getParameter("id"));
+            Integer userId = ValidationUtil.parsePositiveIntOrNull(req.getParameter("id"));
+            if (userId == null) {
+                req.getSession().setAttribute("flashError", "Invalid user identifier.");
+                resp.sendRedirect(req.getContextPath() + "/admin/users");
+                return;
+            }
             User admin = (User) req.getSession().getAttribute("currentUser");
-            if (admin != null && admin.getId() == userId) {
+            if (admin != null && admin.getId().equals(userId)) {
                 req.getSession().setAttribute("flashError", "You cannot delete your own administrative account.");
                 resp.sendRedirect(req.getContextPath() + "/admin/users");
                 return;
             }
 
-            userDAO.deleteById(userId);
-            logger.info("Admin deleted user: id={}", userId);
-            com.fitness.util.AsyncAuditLogger.getInstance().log(admin != null ? admin.getId() : null,
-                    "USER_DELETED", "User", userId,
-                    "Admin deleted user account ID: " + userId, req.getRemoteAddr());
-            req.getSession().setAttribute("flashSuccess", "User account deleted permanently.");
-
+            boolean deleted = userDAO.deleteById(userId);
+            if (deleted) {
+                logger.info("Admin deleted user id={}", userId);
+                AsyncAuditLogger.getInstance().log(admin != null ? admin.getId() : null,
+                        "USER_DELETED", "User", userId,
+                        "Admin deleted user account ID: " + userId, req.getRemoteAddr());
+                req.getSession().setAttribute("flashSuccess", "User account deleted permanently.");
+            } else {
+                req.getSession().setAttribute("flashError", "User not found.");
+            }
+        } catch (DatabaseException de) {
+            throw de;
         } catch (Exception e) {
             logger.error("Error deleting user", e);
-            req.getSession().setAttribute("flashError", "Failed to delete user: " + e.getMessage());
+            req.getSession().setAttribute("flashError", "Failed to delete user account.");
         }
         resp.sendRedirect(req.getContextPath() + "/admin/users");
     }

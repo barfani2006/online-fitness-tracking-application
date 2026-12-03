@@ -1,14 +1,14 @@
 package com.fitness.servlet;
 
-import com.fitness.dao.UserDAO;
-import com.fitness.dao.impl.UserDAOImpl;
+import com.fitness.exception.DatabaseException;
 import com.fitness.exception.ValidationException;
 import com.fitness.model.FitnessLevel;
 import com.fitness.model.Gender;
 import com.fitness.model.User;
+import com.fitness.service.UserService;
+import com.fitness.service.impl.UserServiceImpl;
+import com.fitness.util.AsyncAuditLogger;
 import com.fitness.util.CsrfUtil;
-import com.fitness.util.PasswordUtil;
-import com.fitness.util.ValidationUtil;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
@@ -19,24 +19,23 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.util.Optional;
 
 /**
- * Controller managing user profile details, biometric indicators (BMI), and secure password changes.
+ * Controller managing member profile details, BMI calculation, and session-rotating password updates.
  */
 @WebServlet(name = "ProfileServlet", urlPatterns = {"/profile", "/profile/*"})
 public class ProfileServlet extends HttpServlet {
 
     private static final Logger logger = LoggerFactory.getLogger(ProfileServlet.class);
-    private final UserDAO userDAO;
+    private final UserService userService;
 
     public ProfileServlet() {
-        this(new UserDAOImpl());
+        this(new UserServiceImpl());
     }
 
-    public ProfileServlet(UserDAO userDAO) {
-        this.userDAO = userDAO;
+    public ProfileServlet(UserService userService) {
+        this.userService = userService;
     }
 
     @Override
@@ -48,8 +47,7 @@ public class ProfileServlet extends HttpServlet {
             return;
         }
 
-        // Always reload fresh user entity from database
-        Optional<User> freshUserOpt = userDAO.findById(sessionUser.getId());
+        Optional<User> freshUserOpt = userService.findById(sessionUser.getId());
         User user = freshUserOpt.orElse(sessionUser);
         session.setAttribute("currentUser", user);
 
@@ -61,17 +59,15 @@ public class ProfileServlet extends HttpServlet {
         req.setAttribute("pageTitle", "My Profile - PulseFit");
         req.setAttribute("pageHeading", "Profile & Health Settings");
 
-        if (session != null) {
-            String flashSuccess = (String) session.getAttribute("flashSuccess");
-            if (flashSuccess != null) {
-                req.setAttribute("successMessage", flashSuccess);
-                session.removeAttribute("flashSuccess");
-            }
-            String flashError = (String) session.getAttribute("flashError");
-            if (flashError != null) {
-                req.setAttribute("errorMessage", flashError);
-                session.removeAttribute("flashError");
-            }
+        String flashSuccess = (String) session.getAttribute("flashSuccess");
+        if (flashSuccess != null) {
+            req.setAttribute("successMessage", flashSuccess);
+            session.removeAttribute("flashSuccess");
+        }
+        String flashError = (String) session.getAttribute("flashError");
+        if (flashError != null) {
+            req.setAttribute("errorMessage", flashError);
+            session.removeAttribute("flashError");
         }
 
         CsrfUtil.generateToken(session);
@@ -88,7 +84,7 @@ public class ProfileServlet extends HttpServlet {
         }
 
         if (!CsrfUtil.isValidToken(req)) {
-            session.setAttribute("flashError", "Security validation failed (invalid CSRF token).");
+            session.setAttribute("flashError", "Security validation failed. Please refresh and try again.");
             resp.sendRedirect(req.getContextPath() + "/profile");
             return;
         }
@@ -105,84 +101,60 @@ public class ProfileServlet extends HttpServlet {
 
     private void handleUpdateProfile(HttpServletRequest req, HttpServletResponse resp, User user) throws IOException {
         try {
-            String fullName = req.getParameter("fullName");
-            String ageStr = req.getParameter("age");
-            String genderStr = req.getParameter("gender");
-            String weightStr = req.getParameter("weightKg");
-            String heightStr = req.getParameter("heightCm");
-            String fitnessLevelStr = req.getParameter("fitnessLevel");
-
-            if (fullName == null || fullName.trim().length() < 2) {
-                throw new ValidationException("Full name must be at least 2 characters.");
-            }
-
-            user.setFullName(fullName.trim());
-
-            if (ageStr != null && !ageStr.trim().isEmpty()) {
-                int age = Integer.parseInt(ageStr.trim());
-                if (age >= 10 && age <= 120) user.setAge(age);
-            }
-            if (genderStr != null && !genderStr.trim().isEmpty()) {
-                user.setGender(Gender.fromString(genderStr));
-            }
-            if (weightStr != null && !weightStr.trim().isEmpty()) {
-                user.setWeightKg(new BigDecimal(weightStr.trim()));
-            }
-            if (heightStr != null && !heightStr.trim().isEmpty()) {
-                user.setHeightCm(new BigDecimal(heightStr.trim()));
-            }
-            if (fitnessLevelStr != null && !fitnessLevelStr.trim().isEmpty()) {
-                user.setFitnessLevel(FitnessLevel.fromString(fitnessLevelStr));
-            }
-
-            userDAO.updateProfile(user);
-            req.getSession().setAttribute("currentUser", user);
+            User updated = userService.updateProfile(
+                    user.getId(),
+                    req.getParameter("fullName"),
+                    req.getParameter("age"),
+                    req.getParameter("gender"),
+                    req.getParameter("fitnessLevel"),
+                    req.getParameter("weightKg"),
+                    req.getParameter("heightCm")
+            );
+            req.getSession().setAttribute("currentUser", updated);
             req.getSession().setAttribute("flashSuccess", "Profile details updated successfully.");
             logger.info("User {} updated profile details", user.getId());
-
         } catch (ValidationException ve) {
             req.getSession().setAttribute("flashError", ve.getMessage());
+        } catch (DatabaseException de) {
+            throw de;
         } catch (Exception e) {
-            logger.error("Error updating profile", e);
-            req.getSession().setAttribute("flashError", "Failed to update profile: " + e.getMessage());
+            logger.error("Error updating profile for user={}", user.getId(), e);
+            req.getSession().setAttribute("flashError", "Unable to update profile details. Please check your entries.");
         }
         resp.sendRedirect(req.getContextPath() + "/profile");
     }
 
     private void handleChangePassword(HttpServletRequest req, HttpServletResponse resp, User user) throws IOException {
         try {
-            String currentPassword = req.getParameter("currentPassword");
-            String newPassword = req.getParameter("newPassword");
-            String confirmNewPassword = req.getParameter("confirmNewPassword");
+            userService.changePassword(
+                    user.getId(),
+                    req.getParameter("currentPassword"),
+                    req.getParameter("newPassword"),
+                    req.getParameter("confirmNewPassword")
+            );
 
-            Optional<User> dbUserOpt = userDAO.findById(user.getId());
-            if (dbUserOpt.isEmpty() || !PasswordUtil.checkPassword(currentPassword, dbUserOpt.get().getPasswordHash())) {
-                req.getSession().setAttribute("flashError", "Current password does not match.");
-                resp.sendRedirect(req.getContextPath() + "/profile");
-                return;
+            // Rotate session and CSRF token after password change
+            HttpSession oldSession = req.getSession(false);
+            if (oldSession != null) {
+                oldSession.invalidate();
             }
+            HttpSession newSession = req.getSession(true);
+            User freshUser = userService.findById(user.getId()).orElse(user);
+            newSession.setAttribute("currentUser", freshUser);
+            CsrfUtil.generateToken(newSession);
+            newSession.setAttribute("flashSuccess", "Password updated and session refreshed.");
 
-            if (!ValidationUtil.isValidPassword(newPassword)) {
-                req.getSession().setAttribute("flashError", "New password must be at least 8 characters long and contain both letters and digits.");
-                resp.sendRedirect(req.getContextPath() + "/profile");
-                return;
-            }
-
-            if (confirmNewPassword == null || !confirmNewPassword.equals(newPassword)) {
-                req.getSession().setAttribute("flashError", "New passwords do not match.");
-                resp.sendRedirect(req.getContextPath() + "/profile");
-                return;
-            }
-
-            String newHash = PasswordUtil.hashPassword(newPassword);
-            userDAO.updatePassword(user.getId(), newHash);
             logger.info("User {} changed password successfully", user.getId());
+            AsyncAuditLogger.getInstance().log(user.getId(), "PASSWORD_CHANGED", "User", user.getId(),
+                    "User changed account password", req.getRemoteAddr());
 
-            req.getSession().setAttribute("flashSuccess", "Password changed successfully.");
-
+        } catch (ValidationException ve) {
+            req.getSession().setAttribute("flashError", ve.getMessage());
+        } catch (DatabaseException de) {
+            throw de;
         } catch (Exception e) {
-            logger.error("Error changing password", e);
-            req.getSession().setAttribute("flashError", "Failed to change password: " + e.getMessage());
+            logger.error("Error changing password for user={}", user.getId(), e);
+            req.getSession().setAttribute("flashError", "Unable to change password right now.");
         }
         resp.sendRedirect(req.getContextPath() + "/profile");
     }

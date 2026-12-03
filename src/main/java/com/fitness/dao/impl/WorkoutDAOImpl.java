@@ -5,11 +5,11 @@ import com.fitness.exception.DatabaseException;
 import com.fitness.model.Workout;
 import com.fitness.model.WorkoutCategory;
 import com.fitness.model.WorkoutIntensity;
+import com.fitness.util.ConnectionProvider;
 import com.fitness.util.DBConnectionManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -25,18 +25,18 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * JDBC implementation of WorkoutDAO with prepared statements, safe transactions, and aggregations.
+ * JDBC implementation of WorkoutDAO with prepared statements, connection injection, and aggregations.
  */
 public class WorkoutDAOImpl implements WorkoutDAO {
 
     private static final Logger logger = LoggerFactory.getLogger(WorkoutDAOImpl.class);
-    private final com.fitness.util.ConnectionProvider connectionProvider;
+    private final ConnectionProvider connectionProvider;
 
     public WorkoutDAOImpl() {
         this(DBConnectionManager.getInstance());
     }
 
-    public WorkoutDAOImpl(com.fitness.util.ConnectionProvider connectionProvider) {
+    public WorkoutDAOImpl(ConnectionProvider connectionProvider) {
         this.connectionProvider = connectionProvider;
     }
 
@@ -53,8 +53,8 @@ public class WorkoutDAOImpl implements WorkoutDAO {
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error finding workout by id: {}", id, e);
-            throw new DatabaseException("Failed to find workout: " + e.getMessage(), e);
+            logger.error("Error finding workout by id={}", id, e);
+            throw new DatabaseException("Failed to find workout.", e);
         }
         return Optional.empty();
     }
@@ -63,7 +63,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
     public List<Workout> findAll() {
         List<Workout> list = new ArrayList<>();
         String sql = "SELECT w.*, c.name AS category_name FROM workouts w " +
-                "LEFT JOIN workout_categories c ON w.category_id = c.id ORDER BY w.workout_date DESC, w.id DESC";
+                "LEFT JOIN workout_categories c ON w.category_id = c.id ORDER BY w.workout_date DESC, w.id DESC LIMIT 200";
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql);
              ResultSet rs = stmt.executeQuery()) {
@@ -72,30 +72,14 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             }
         } catch (SQLException e) {
             logger.error("Error finding all workouts", e);
-            throw new DatabaseException("Failed to fetch workouts: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to fetch workouts.", e);
         }
         return list;
     }
 
     @Override
     public List<Workout> findByUserId(int userId) {
-        List<Workout> list = new ArrayList<>();
-        String sql = "SELECT w.*, c.name AS category_name FROM workouts w " +
-                "LEFT JOIN workout_categories c ON w.category_id = c.id WHERE w.user_id = ? " +
-                "ORDER BY w.workout_date DESC, w.id DESC";
-        try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setInt(1, userId);
-            try (ResultSet rs = stmt.executeQuery()) {
-                while (rs.next()) {
-                    list.add(mapResultSetToWorkout(rs));
-                }
-            }
-        } catch (SQLException e) {
-            logger.error("Error finding workouts for user: {}", userId, e);
-            throw new DatabaseException("Failed to fetch user workouts: " + e.getMessage(), e);
-        }
-        return list;
+        return searchWorkouts(userId, null, null, null, null, "date", "DESC", 0, 200);
     }
 
     @Override
@@ -107,25 +91,34 @@ public class WorkoutDAOImpl implements WorkoutDAO {
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, userId);
-            stmt.setInt(2, limit);
+            stmt.setInt(2, Math.max(1, limit));
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     list.add(mapResultSetToWorkout(rs));
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error fetching recent workouts for user: {}", userId, e);
-            throw new DatabaseException("Failed to fetch recent workouts: " + e.getMessage(), e);
+            logger.error("Error fetching recent workouts for user={}", userId, e);
+            throw new DatabaseException("Failed to fetch recent workouts.", e);
         }
         return list;
     }
 
     @Override
     public Workout save(Workout w) {
+        try (Connection conn = connectionProvider.getConnection()) {
+            return save(conn, w);
+        } catch (SQLException e) {
+            logger.error("Error inserting workout", e);
+            throw new DatabaseException("Failed to record workout.", e);
+        }
+    }
+
+    @Override
+    public Workout save(Connection conn, Workout w) {
         String sql = "INSERT INTO workouts (user_id, category_id, activity_name, workout_date, duration_minutes, intensity, calories_burned, notes) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+        try (PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             stmt.setInt(1, w.getUserId());
             if (w.getCategoryId() != null) stmt.setInt(2, w.getCategoryId());
             else stmt.setNull(2, Types.INTEGER);
@@ -149,7 +142,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             return w;
         } catch (SQLException e) {
             logger.error("Error inserting workout", e);
-            throw new DatabaseException("Failed to record workout: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to record workout.", e);
         }
     }
 
@@ -173,8 +166,8 @@ public class WorkoutDAOImpl implements WorkoutDAO {
 
             return stmt.executeUpdate() > 0;
         } catch (SQLException e) {
-            logger.error("Error updating workout: {}", w.getId(), e);
-            throw new DatabaseException("Failed to update workout: " + e.getMessage(), e);
+            logger.error("Error updating workout id={}", w.getId(), e);
+            throw new DatabaseException("Failed to update workout.", e);
         }
     }
 
@@ -186,11 +179,12 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             stmt.setInt(1, id);
             return stmt.executeUpdate() > 0;
         } catch (SQLException e) {
-            logger.error("Error deleting workout: {}", id, e);
-            throw new DatabaseException("Failed to delete workout: " + e.getMessage(), e);
+            logger.error("Error deleting workout id={}", id, e);
+            throw new DatabaseException("Failed to delete workout.", e);
         }
     }
 
+    @Override
     public boolean deleteByIdAndUserId(int workoutId, int userId) {
         String sql = "DELETE FROM workouts WHERE id = ? AND user_id = ?";
         try (Connection conn = connectionProvider.getConnection();
@@ -199,8 +193,8 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             stmt.setInt(2, userId);
             return stmt.executeUpdate() > 0;
         } catch (SQLException e) {
-            logger.error("Error deleting workout: {} for user: {}", workoutId, userId, e);
-            throw new DatabaseException("Failed to delete workout: " + e.getMessage(), e);
+            logger.error("Error deleting workout id={} for user={}", workoutId, userId, e);
+            throw new DatabaseException("Failed to delete workout.", e);
         }
     }
 
@@ -216,24 +210,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
         List<Object> params = new ArrayList<>();
         params.add(userId);
 
-        if (keyword != null && !keyword.trim().isEmpty()) {
-            sql.append("AND (LOWER(w.activity_name) LIKE ? OR LOWER(w.notes) LIKE ?) ");
-            String wild = "%" + keyword.trim().toLowerCase() + "%";
-            params.add(wild);
-            params.add(wild);
-        }
-        if (categoryId != null && categoryId > 0) {
-            sql.append("AND w.category_id = ? ");
-            params.add(categoryId);
-        }
-        if (startDate != null) {
-            sql.append("AND w.workout_date >= ? ");
-            params.add(Date.valueOf(startDate));
-        }
-        if (endDate != null) {
-            sql.append("AND w.workout_date <= ? ");
-            params.add(Date.valueOf(endDate));
-        }
+        appendSearchPredicates(sql, params, keyword, categoryId, startDate, endDate);
 
         // Whitelist sorting column to prevent SQL injection
         String validSortCol = "w.workout_date";
@@ -243,8 +220,8 @@ public class WorkoutDAOImpl implements WorkoutDAO {
 
         String validOrder = "ASC".equalsIgnoreCase(sortOrder) ? "ASC" : "DESC";
         sql.append("ORDER BY ").append(validSortCol).append(" ").append(validOrder).append(", w.id DESC LIMIT ? OFFSET ?");
-        params.add(limit);
-        params.add(offset);
+        params.add(Math.max(1, limit));
+        params.add(Math.max(0, offset));
 
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
@@ -258,7 +235,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             }
         } catch (SQLException e) {
             logger.error("Error searching workouts", e);
-            throw new DatabaseException("Failed to search workouts: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to search workouts.", e);
         }
         return list;
     }
@@ -269,6 +246,27 @@ public class WorkoutDAOImpl implements WorkoutDAO {
         List<Object> params = new ArrayList<>();
         params.add(userId);
 
+        appendSearchPredicates(sql, params, keyword, categoryId, startDate, endDate);
+
+        try (Connection conn = connectionProvider.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
+            for (int i = 0; i < params.size(); i++) {
+                stmt.setObject(i + 1, params.get(i));
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting workouts", e);
+            throw new DatabaseException("Failed to count workouts.", e);
+        }
+        return 0;
+    }
+
+    private void appendSearchPredicates(StringBuilder sql, List<Object> params, String keyword,
+                                        Integer categoryId, LocalDate startDate, LocalDate endDate) {
         if (keyword != null && !keyword.trim().isEmpty()) {
             sql.append("AND (LOWER(w.activity_name) LIKE ? OR LOWER(w.notes) LIKE ?) ");
             String wild = "%" + keyword.trim().toLowerCase() + "%";
@@ -287,22 +285,6 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             sql.append("AND w.workout_date <= ? ");
             params.add(Date.valueOf(endDate));
         }
-
-        try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
-            for (int i = 0; i < params.size(); i++) {
-                stmt.setObject(i + 1, params.get(i));
-            }
-            try (ResultSet rs = stmt.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt(1);
-                }
-            }
-        } catch (SQLException e) {
-            logger.error("Error counting workouts", e);
-            throw new DatabaseException("Failed to count workouts: " + e.getMessage(), e);
-        }
-        return 0;
     }
 
     @Override
@@ -336,8 +318,8 @@ public class WorkoutDAOImpl implements WorkoutDAO {
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error computing user workout stats: {}", userId, e);
-            throw new DatabaseException("Failed to compute stats: " + e.getMessage(), e);
+            logger.error("Error computing user workout stats user={}", userId, e);
+            throw new DatabaseException("Failed to compute workout statistics.", e);
         }
         return stats;
     }
@@ -365,7 +347,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             }
         } catch (SQLException e) {
             logger.error("Error retrieving weekly trends", e);
-            throw new DatabaseException("Failed to retrieve trends: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to retrieve workout trends.", e);
         }
         return trends;
     }
@@ -389,7 +371,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             }
         } catch (SQLException e) {
             logger.error("Error fetching intensity breakdown", e);
-            throw new DatabaseException("Failed to fetch intensity breakdown: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to fetch intensity distribution.", e);
         }
         return breakdown;
     }
@@ -399,7 +381,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
         List<Map<String, Object>> dist = new ArrayList<>();
         String sql = "SELECT COALESCE(c.name, 'Other') AS category_name, COUNT(w.id) AS count, SUM(w.duration_minutes) as minutes " +
                 "FROM workouts w LEFT JOIN workout_categories c ON w.category_id = c.id " +
-                "WHERE w.user_id = ? GROUP BY c.name ORDER BY count DESC";
+                "WHERE w.user_id = ? GROUP BY COALESCE(c.name, 'Other') ORDER BY count DESC";
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, userId);
@@ -414,7 +396,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             }
         } catch (SQLException e) {
             logger.error("Error fetching category distribution", e);
-            throw new DatabaseException("Failed to fetch category distribution: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to fetch category distribution.", e);
         }
         return dist;
     }
@@ -438,7 +420,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             }
         } catch (SQLException e) {
             logger.error("Error finding categories", e);
-            throw new DatabaseException("Failed to fetch categories: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to fetch workout categories.", e);
         }
         return list;
     }
@@ -452,6 +434,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             if (rs.next()) return rs.getInt(1);
         } catch (SQLException e) {
             logger.error("Error counting total workouts", e);
+            throw new DatabaseException("Failed to count workouts.", e);
         }
         return 0;
     }
@@ -465,6 +448,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             if (rs.next()) return rs.getLong(1);
         } catch (SQLException e) {
             logger.error("Error summing total calories", e);
+            throw new DatabaseException("Failed to sum workout calories.", e);
         }
         return 0;
     }
@@ -478,6 +462,7 @@ public class WorkoutDAOImpl implements WorkoutDAO {
             if (rs.next()) return rs.getLong(1);
         } catch (SQLException e) {
             logger.error("Error summing total minutes", e);
+            throw new DatabaseException("Failed to sum workout minutes.", e);
         }
         return 0;
     }
