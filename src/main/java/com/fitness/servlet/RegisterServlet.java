@@ -72,7 +72,7 @@ public class RegisterServlet extends HttpServlet {
         String heightStr = req.getParameter("heightCm");
 
         try {
-            ValidationUtil.validateRegistration(fullName, email, password, confirmPassword);
+            ValidationUtil.validateRegistration(fullName, email, password, confirmPassword);\n            ValidationUtil.validateOptionalProfileFields(ageStr, genderStr, fitnessLevelStr, weightStr, heightStr);
 
             if (userDAO.emailExists(email)) {
                 throw new ValidationException("An account with this email address already exists.");
@@ -87,7 +87,7 @@ public class RegisterServlet extends HttpServlet {
 
             if (ageStr != null && !ageStr.trim().isEmpty()) {
                 int age = Integer.parseInt(ageStr.trim());
-                if (age >= 10 && age <= 120) user.setAge(age);
+                user.setAge(age);
             }
             if (genderStr != null && !genderStr.trim().isEmpty()) {
                 user.setGender(Gender.fromString(genderStr));
