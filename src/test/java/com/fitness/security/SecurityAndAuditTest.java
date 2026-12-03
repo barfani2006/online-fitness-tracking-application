@@ -9,6 +9,7 @@ import com.fitness.model.AuditLog;
 import com.fitness.model.User;
 import com.fitness.model.UserRole;
 import com.fitness.model.UserStatus;
+import com.fitness.servlet.HealthServlet;
 import com.fitness.servlet.LogoutServlet;
 import com.fitness.util.AsyncAuditLogger;
 import com.fitness.util.CsrfUtil;
@@ -21,6 +22,8 @@ import jakarta.servlet.http.HttpSession;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -180,5 +183,31 @@ class SecurityAndAuditTest {
         assertEquals(5, persisted.size(), "All queued audit logs should flush on shutdown");
         assertFalse(auditLogger.log(1, "AFTER_STOP", "User", 1, "Dropped", "127.0.0.1"));
         assertEquals(1, auditLogger.getDroppedCount());
+    }
+
+    @Test
+    @DisplayName("HealthServlet returns 200 UP when DB is healthy and 503 DOWN without leaking secrets")
+    void testHealthServletStatuses() throws Exception {
+        class TestHealthServlet extends HealthServlet {
+            TestHealthServlet(boolean healthy) { super(() -> healthy); }
+            void callGet(HttpServletRequest req, HttpServletResponse resp) throws Exception { doGet(req, resp); }
+        }
+
+        HttpServletRequest req = mock(HttpServletRequest.class);
+        HttpServletResponse okResp = mock(HttpServletResponse.class);
+        StringWriter okOut = new StringWriter();
+        when(okResp.getWriter()).thenReturn(new PrintWriter(okOut));
+
+        new TestHealthServlet(true).callGet(req, okResp);
+        verify(okResp).setStatus(HttpServletResponse.SC_OK);
+        assertEquals("{\"status\":\"UP\",\"database\":\"UP\"}", okOut.toString().trim());
+
+        HttpServletResponse downResp = mock(HttpServletResponse.class);
+        StringWriter downOut = new StringWriter();
+        when(downResp.getWriter()).thenReturn(new PrintWriter(downOut));
+
+        new TestHealthServlet(false).callGet(req, downResp);
+        verify(downResp).setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        assertEquals("{\"status\":\"DOWN\",\"database\":\"DOWN\"}", downOut.toString().trim());
     }
 }

@@ -58,7 +58,7 @@ public class AppLifecycleListener implements ServletContextListener {
         SessionCookieConfig cookieConfig = ctx.getSessionCookieConfig();
         cookieConfig.setHttpOnly(true);
         String cookieSecure = resolveSetting("COOKIE_SECURE", production ? "true" : "false");
-        boolean secure = "true".equalsIgnoreCase(cookieSecure);
+        boolean secure = "auto".equalsIgnoreCase(cookieSecure) ? production : "true".equalsIgnoreCase(cookieSecure);
         cookieConfig.setSecure(secure);
         logger.debug("Configured session cookies (httpOnly=true, secure={}).", secure);
     }

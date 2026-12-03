@@ -981,6 +981,40 @@ textarea.form-control {
     text-decoration: none;
 }
 
+.landing-nav-actions {
+    flex-wrap: nowrap;
+}
+
+.landing-mobile-menu {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 24px 16px;
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+}
+
+.landing-mobile-menu.is-open {
+    display: flex;
+}
+
+.landing-mobile-menu a {
+    display: block;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 0.92rem;
+    font-weight: 500;
+    transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.landing-mobile-menu a:hover,
+.landing-mobile-menu a:focus-visible {
+    background: var(--bg-elevated);
+    color: var(--lime);
+    text-decoration: none;
+}
+
 .landing-section {
     max-width: var(--container-max);
     margin: 0 auto;
@@ -1255,9 +1289,46 @@ html.reduced-motion *::after {
     .landing-links {
         display: none;
     }
+    .landing-menu-toggle {
+        display: inline-flex;
+    }
+}
+
+@media (min-width: 821px) {
+    .landing-mobile-menu.is-open {
+        display: none;
+    }
 }
 
 @media (max-width: 480px) {
+    .landing-nav-inner {
+        padding: 10px 12px;
+        gap: 6px;
+    }
+    .landing-nav-inner .brand-lockup {
+        gap: 7px;
+        font-size: 0.96rem;
+    }
+    .landing-nav-inner .brand-badge {
+        width: 28px;
+        height: 28px;
+        font-size: 0.78rem;
+    }
+    .landing-nav-actions {
+        gap: 5px;
+    }
+    .landing-nav-actions .btn-sm {
+        padding: 6px 8px;
+        font-size: 0.75rem;
+    }
+    .landing-menu-toggle {
+        width: 34px;
+        height: 34px;
+        font-size: 16px;
+    }
+    .landing-mobile-menu {
+        padding: 10px 12px 14px;
+    }
     .auth-card {
         padding: 24px 18px;
     }

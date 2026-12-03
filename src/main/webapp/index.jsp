@@ -30,7 +30,7 @@
             <a href="#guidance">Guidance</a>
         </nav>
 
-        <div class="action-row">
+        <div class="action-row landing-nav-actions">
             <c:choose>
                 <c:when test="${not empty sessionScope.currentUser}">
                     <a href="${pageContext.request.contextPath}${sessionScope.currentUser.admin ? '/admin/dashboard' : '/dashboard'}"
@@ -45,8 +45,20 @@
                     <a href="${pageContext.request.contextPath}/register" class="btn btn-primary btn-sm">Create Account</a>
                 </c:otherwise>
             </c:choose>
+            <button type="button"
+                    id="landingMenuToggle"
+                    class="mobile-menu-toggle landing-menu-toggle"
+                    aria-label="Open section navigation"
+                    aria-expanded="false"
+                    aria-controls="landingMobileMenu">&#9776;</button>
         </div>
     </div>
+
+    <nav id="landingMobileMenu" class="landing-mobile-menu" aria-label="Mobile sections" hidden>
+        <a href="#features">Features</a>
+        <a href="#workflow">Workflow</a>
+        <a href="#guidance">Guidance</a>
+    </nav>
 </header>
 
 <main id="main-content">

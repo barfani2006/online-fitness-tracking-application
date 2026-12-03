@@ -17,6 +17,7 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         initMobileSidebar();
+        initLandingMobileNav();
         initRevealObserver();
         initCounters();
         initDismissibleAlerts();
@@ -66,6 +67,69 @@
                 toggleBtn.focus();
             }
         });
+    }
+
+    function initLandingMobileNav() {
+        const toggleBtn = document.getElementById('landingMenuToggle');
+        const menu = document.getElementById('landingMobileMenu');
+        if (!toggleBtn || !menu) return;
+
+        const links = menu.querySelectorAll('a');
+
+        function setOpen(open, restoreFocus) {
+            menu.classList.toggle('is-open', open);
+            if (open) {
+                menu.removeAttribute('hidden');
+                toggleBtn.setAttribute('aria-expanded', 'true');
+                toggleBtn.setAttribute('aria-label', 'Close section navigation');
+                if (links.length > 0) {
+                    links[0].focus();
+                }
+            } else {
+                menu.setAttribute('hidden', '');
+                toggleBtn.setAttribute('aria-expanded', 'false');
+                toggleBtn.setAttribute('aria-label', 'Open section navigation');
+                if (restoreFocus) {
+                    toggleBtn.focus();
+                }
+            }
+        }
+
+        toggleBtn.addEventListener('click', function () {
+            const nextOpen = !menu.classList.contains('is-open');
+            setOpen(nextOpen, false);
+        });
+
+        links.forEach(function (link) {
+            link.addEventListener('click', function () {
+                setOpen(false, false);
+            });
+        });
+
+        document.addEventListener('click', function (e) {
+            if (menu.classList.contains('is-open') &&
+                !menu.contains(e.target) &&
+                !toggleBtn.contains(e.target)) {
+                setOpen(false, false);
+            }
+        });
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && menu.classList.contains('is-open')) {
+                setOpen(false, true);
+            }
+        });
+
+        const desktopQuery = window.matchMedia('(min-width: 821px)');
+        function closeOnDesktop() {
+            if (desktopQuery.matches || window.innerWidth > 820) {
+                setOpen(false, false);
+            }
+        }
+        window.addEventListener('resize', closeOnDesktop);
+        if (desktopQuery.addEventListener) {
+            desktopQuery.addEventListener('change', closeOnDesktop);
+        }
     }
 
     function initRevealObserver() {

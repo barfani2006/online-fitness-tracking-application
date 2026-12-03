@@ -92,7 +92,7 @@ Copy [`.env.example`](.env.example) or [`src/main/resources/db.properties.exampl
 mvn clean test
 mvn clean package
 ```
-Produces `target/ROOT.war` and runs **41 JUnit 5 tests** across DAO, service orchestration, atomic workout-goal-challenge sync, RBAC/CSRF/XSS/redirect security, `AsyncAuditLogger` draining, and production fail-closed DB behavior.
+Produces `target/ROOT.war` and runs **42 JUnit 5 tests** across DAO, service orchestration, atomic workout-goal-challenge sync, RBAC/CSRF/XSS/redirect security, `AsyncAuditLogger` draining, `/health`, and production fail-closed DB behavior.
 
 ### Run Locally on Tomcat 10.1
 1. Copy `target/ROOT.war` into `<TOMCAT_HOME>/webapps/ROOT.war` (removing any stale `<TOMCAT_HOME>/webapps/ROOT` folder).

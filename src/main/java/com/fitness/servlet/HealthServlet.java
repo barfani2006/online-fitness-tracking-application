@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 /**
  * Health check endpoint verifying live database connectivity without exposing secrets or environment configuration.
@@ -17,15 +18,15 @@ import java.util.Map;
 @WebServlet(name = "HealthServlet", urlPatterns = {"/health"})
 public class HealthServlet extends HttpServlet {
 
-    private final DBConnectionManager dbManager;
+    private final BooleanSupplier healthProbe;
     private final Gson gson = new Gson();
 
     public HealthServlet() {
-        this(null);
+        this(() -> DBConnectionManager.getInstance().isHealthy());
     }
 
-    public HealthServlet(DBConnectionManager dbManager) {
-        this.dbManager = dbManager;
+    public HealthServlet(BooleanSupplier healthProbe) {
+        this.healthProbe = healthProbe;
     }
 
     @Override
@@ -35,8 +36,7 @@ public class HealthServlet extends HttpServlet {
 
         boolean dbUp = false;
         try {
-            DBConnectionManager manager = dbManager != null ? dbManager : DBConnectionManager.getInstance();
-            dbUp = manager.isHealthy();
+            dbUp = healthProbe != null && healthProbe.getAsBoolean();
         } catch (Exception ignored) {
             dbUp = false;
         }
