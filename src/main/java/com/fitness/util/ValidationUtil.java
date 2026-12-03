@@ -7,7 +7,8 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;\nimport java.util.Set;
+import java.util.regex.Pattern;
+import java.util.Set;
 
 /**
  * Robust server-side validation and HTML sanitization utilities.
