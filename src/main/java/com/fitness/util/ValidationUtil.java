@@ -8,6 +8,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.Set;
 
 /**
  * Robust server-side validation and HTML sanitization utilities.
@@ -15,7 +16,7 @@ import java.util.regex.Pattern;
 public final class ValidationUtil {
 
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
-            "^[a-zA-Z0-9_+&*-]+(?:\\.[a-zA-Z0-9_+&*-]+)*@(?:[a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,7}$"
+            "^[a-zA-Z0-9_+&*-]+(?:\\.[a-zA-Z0-9_+&*-]+)*@(?:[a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,63}$"
     );
 
     // Minimum 8 characters, at least one digit and one letter
@@ -89,6 +90,65 @@ public final class ValidationUtil {
         }
         if (!errors.isEmpty()) {
             throw new ValidationException(errors);
+        }
+    }
+
+
+    /**
+     * Validates optional registration profile fields before parsing or persisting them.
+     * Empty values are allowed; supplied values must be within realistic application bounds.
+     */
+    public static void validateOptionalProfileFields(String age, String gender,
+                                                      String fitnessLevel, String weightKg,
+                                                      String heightCm) {
+        List<String> errors = new ArrayList<>();
+
+        if (age != null && !age.trim().isEmpty()) {
+            try {
+                int value = Integer.parseInt(age.trim());
+                if (value < 10 || value > 120) {
+                    errors.add("Age must be between 10 and 120 years.");
+                }
+            } catch (NumberFormatException ex) {
+                errors.add("Age must be a whole number.");
+            }
+        }
+
+        if (gender != null && !gender.trim().isEmpty()
+                && !Set.of("MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY")
+                    .contains(gender.trim().toUpperCase())) {
+            errors.add("Please select a valid gender option.");
+        }
+
+        if (fitnessLevel != null && !fitnessLevel.trim().isEmpty()
+                && !Set.of("BEGINNER", "INTERMEDIATE", "ADVANCED")
+                    .contains(fitnessLevel.trim().toUpperCase())) {
+            errors.add("Please select a valid fitness level.");
+        }
+
+        validateDecimalRange(weightKg, new BigDecimal("20"), new BigDecimal("500"),
+                "Weight must be between 20 and 500 kg.", "Weight must be a valid number.", errors);
+        validateDecimalRange(heightCm, new BigDecimal("80"), new BigDecimal("250"),
+                "Height must be between 80 and 250 cm.", "Height must be a valid number.", errors);
+
+        if (!errors.isEmpty()) {
+            throw new ValidationException(errors);
+        }
+    }
+
+    private static void validateDecimalRange(String rawValue, BigDecimal minimum,
+                                             BigDecimal maximum, String rangeMessage,
+                                             String formatMessage, List<String> errors) {
+        if (rawValue == null || rawValue.trim().isEmpty()) {
+            return;
+        }
+        try {
+            BigDecimal value = new BigDecimal(rawValue.trim());
+            if (value.compareTo(minimum) < 0 || value.compareTo(maximum) > 0) {
+                errors.add(rangeMessage);
+            }
+        } catch (NumberFormatException ex) {
+            errors.add(formatMessage);
         }
     }
 

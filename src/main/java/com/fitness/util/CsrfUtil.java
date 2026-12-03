@@ -4,6 +4,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
 import java.security.SecureRandom;
+import java.security.MessageDigest;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 /**
@@ -47,6 +49,8 @@ public final class CsrfUtil {
         if (requestToken == null || requestToken.isEmpty()) {
             requestToken = request.getHeader("X-CSRF-TOKEN");
         }
-        return sessionToken.equals(requestToken);
+        return requestToken != null && MessageDigest.isEqual(
+                sessionToken.getBytes(StandardCharsets.UTF_8),
+                requestToken.getBytes(StandardCharsets.UTF_8));
     }
 }

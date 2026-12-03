@@ -149,5 +149,5 @@ CREATE TABLE IF NOT EXISTS `audit_logs` (
     CONSTRAINT `fk_audit_user` FOREIGN KEY (`user_id`)
         REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
     INDEX `idx_audit_created` (`created_at`),
-    INDEX `idx_audit_action` (`action`)
+    INDEX `idx_audit_action` (`action`),\n    INDEX `idx_audit_user_created` (`user_id`, `created_at`),\n    INDEX `idx_content_status_category` (`status`, `category`),\n    INDEX `idx_workouts_user_category_date` (`user_id`, `category_id`, `workout_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
