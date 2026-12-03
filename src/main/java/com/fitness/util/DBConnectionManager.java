@@ -71,7 +71,10 @@ public class DBConnectionManager implements ConnectionProvider {
         config.setMinimumIdle(minIdle);
         config.setIdleTimeout(idleTimeout);
         config.setConnectionTimeout(connTimeout);
-        config.setPoolName("FitnessApp-HikariPool");\n        config.setMaxLifetime(1800000);\n        config.setValidationTimeout(3000);\n        config.setInitializationFailTimeout(5000);
+        config.setPoolName("FitnessApp-HikariPool");
+        config.setMaxLifetime(1800000);
+        config.setValidationTimeout(3000);
+        config.setInitializationFailTimeout(5000);
 
         // Useful MySQL driver optimizations
         config.addDataSourceProperty("cachePrepStmts", "true");
