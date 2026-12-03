@@ -9,13 +9,13 @@
     <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/css/styles.css">
 </head>
 <body class="auth-wrapper">
-    <div class="auth-card" style="text-align: center;">
-        <span class="brand-badge" style="background: var(--warning); font-size: 14px;">Resource Missing</span>
-        <h1 style="margin: 16px 0 8px 0; font-size: 26px;">404 Page Not Found</h1>
-        <p style="color: var(--text-secondary); margin-bottom: 24px;">
-            The page or record you requested could not be located on the server.
-        </p>
-        <a href="${pageContext.request.contextPath}/dashboard" class="btn btn-primary">Return to Dashboard</a>
-    </div>
+<main class="auth-card" style="text-align: center;">
+    <span class="badge badge-high">404 Not Found</span>
+    <h1 style="margin: 16px 0 8px;">Page Not Found</h1>
+    <p style="color: var(--text-secondary); margin-bottom: 24px;">
+        The requested page or fitness record could not be located.
+    </p>
+    <a href="${pageContext.request.contextPath}/" class="btn btn-primary">Return Home</a>
+</main>
 </body>
 </html>

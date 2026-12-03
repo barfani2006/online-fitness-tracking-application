@@ -3,56 +3,57 @@
 <jsp:include page="/WEB-INF/views/common/header.jsp"/>
 <jsp:include page="/WEB-INF/views/common/admin_sidebar.jsp"/>
 
-<div style="margin-bottom: 24px;">
-    <h1 style="font-size: 22px;">Platform Activity & Statistics</h1>
-    <p style="color: var(--text-secondary); font-size: 14px;">High-level overview of system metrics, user growth, and pending administrative tasks.</p>
+<div class="page-head">
+    <div>
+        <h1>Platform Activity &amp; Statistics</h1>
+        <p class="page-head-sub">System-wide training metrics, user registrations, and moderation queues.</p>
+    </div>
+    <div class="action-row">
+        <a href="${pageContext.request.contextPath}/admin/users?action=new" class="btn btn-primary btn-sm">+ Create User</a>
+        <a href="${pageContext.request.contextPath}/admin/challenges?action=new" class="btn btn-secondary btn-sm">+ New Challenge</a>
+    </div>
 </div>
 
-<!-- Platform KPI Cards -->
 <div class="grid-cards">
-    <div class="card stat-card" style="border-left: 4px solid #2563eb;">
+    <div class="card stat-card">
         <span class="stat-label">Registered Users</span>
-        <span class="stat-value">${stats.totalUsers}</span>
-        <span class="stat-subtext">${stats.activeSessions} active session(s) right now</span>
+        <span class="stat-value"><c:out value="${stats.totalUsers}"/></span>
+        <span class="stat-subtext"><c:out value="${stats.activeSessions}"/> active HTTP session(s)</span>
     </div>
-
-    <div class="card stat-card" style="border-left: 4px solid var(--primary);">
+    <div class="card stat-card">
         <span class="stat-label">Workouts Logged</span>
-        <span class="stat-value">${stats.totalWorkouts}</span>
-        <span class="stat-subtext">${stats.totalMinutes} total active minutes</span>
+        <span class="stat-value"><c:out value="${stats.totalWorkouts}"/></span>
+        <span class="stat-subtext"><c:out value="${stats.totalMinutes}"/> total active minutes</span>
     </div>
-
-    <div class="card stat-card" style="border-left: 4px solid #f59e0b;">
+    <div class="card stat-card">
         <span class="stat-label">Energy Expended</span>
-        <span class="stat-value">${stats.totalCalories} <span style="font-size: 15px; font-weight: normal; color: var(--text-secondary);">kcal</span></span>
+        <span class="stat-value"><c:out value="${stats.totalCalories}"/> <span class="stat-unit">kcal</span></span>
         <span class="stat-subtext">Across all member sessions</span>
     </div>
-
-    <div class="card stat-card" style="border-left: 4px solid #16a34a;">
-        <span class="stat-label">Goals Completed</span>
-        <span class="stat-value">${stats.completedGoals}</span>
-        <span class="stat-subtext">${stats.activeGoals} currently in progress</span>
+    <div class="card stat-card">
+        <span class="stat-label">Goals &amp; Challenges</span>
+        <span class="stat-value"><c:out value="${stats.completedGoals}"/></span>
+        <span class="stat-subtext"><c:out value="${stats.activeGoals}"/> active goals &middot; <c:out value="${stats.activeChallenges}"/> active challenges</span>
     </div>
 </div>
 
 <c:if test="${stats.pendingContent > 0}">
-    <div class="card" style="margin-bottom: 24px; border-left: 4px solid #e11d48; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+    <div class="card" style="margin-bottom: 24px; border-left: 3px solid var(--danger); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
         <div>
-            <strong style="color: #9f1239; font-size: 15px;">Pending Content Review Required</strong>
-            <p style="font-size: 13.5px; color: var(--text-secondary); margin-top: 2px;">
-                There are <strong>${stats.pendingContent}</strong> educational submission(s) awaiting approval before publication.
+            <strong style="color: var(--danger);">Pending Content Review Required</strong>
+            <p class="page-head-sub">
+                There are <strong><c:out value="${stats.pendingContent}"/></strong> community submission(s) awaiting moderation.
             </p>
         </div>
-        <a href="${pageContext.request.contextPath}/admin/content?status=PENDING" class="btn btn-sm btn-primary" style="background: #e11d48;">Review Queue</a>
+        <a href="${pageContext.request.contextPath}/admin/content?status=PENDING" class="btn btn-danger btn-sm">Review Queue</a>
     </div>
 </c:if>
 
-<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 24px;">
-    <!-- Recent Users -->
+<div class="grid-2-1">
     <div class="card">
         <div class="card-header">
-            <div class="card-title">Recent Member Registrations</div>
-            <a href="${pageContext.request.contextPath}/admin/users" class="btn btn-secondary btn-sm">View All Users</a>
+            <h2 class="card-title">Recent Member Registrations</h2>
+            <a href="${pageContext.request.contextPath}/admin/users" class="btn btn-secondary btn-sm">All Users</a>
         </div>
         <div class="table-responsive">
             <table class="table">
@@ -68,12 +69,12 @@
                     <c:forEach var="u" items="${recentUsers}">
                         <tr>
                             <td>
-                                <strong>${u.fullName}</strong><br>
-                                <span style="font-size: 12px; color: var(--text-muted);">${u.email}</span>
+                                <strong><c:out value="${u.fullName}"/></strong>
+                                <div style="font-size: 0.78rem; color: var(--text-muted);"><c:out value="${u.email}"/></div>
                             </td>
-                            <td><span class="badge ${u.admin ? 'badge-extreme' : 'badge-medium'}">${u.role}</span></td>
-                            <td><span class="badge ${u.active ? 'badge-active' : 'badge-expired'}">${u.status}</span></td>
-                            <td style="font-size: 12.5px; color: var(--text-secondary);">${u.createdAt}</td>
+                            <td><span class="badge ${u.admin ? 'badge-extreme' : 'badge-medium'}"><c:out value="${u.role}"/></span></td>
+                            <td><span class="badge ${u.active ? 'badge-low' : 'badge-expired'}"><c:out value="${u.status}"/></span></td>
+                            <td style="font-size: 0.8rem; color: var(--text-secondary);"><c:out value="${u.createdAt}"/></td>
                         </tr>
                     </c:forEach>
                 </tbody>
@@ -81,24 +82,16 @@
         </div>
     </div>
 
-    <!-- Administrative Quick Links -->
     <div class="card">
         <div class="card-header">
-            <div class="card-title">Quick Administration Actions</div>
+            <h2 class="card-title">Administration Shortcuts</h2>
         </div>
         <div style="display: flex; flex-direction: column; gap: 10px;">
-            <a href="${pageContext.request.contextPath}/admin/users?action=new" class="btn btn-secondary btn-block" style="justify-content: flex-start;">
-                + Create New User Account
-            </a>
-            <a href="${pageContext.request.contextPath}/admin/content?action=new" class="btn btn-secondary btn-block" style="justify-content: flex-start;">
-                + Publish Fitness Guide
-            </a>
-            <a href="${pageContext.request.contextPath}/admin/settings" class="btn btn-secondary btn-block" style="justify-content: flex-start;">
-                Manage System Settings
-            </a>
-            <a href="${pageContext.request.contextPath}/admin/activity" class="btn btn-secondary btn-block" style="justify-content: flex-start;">
-                View Audit Activity Logs
-            </a>
+            <a href="${pageContext.request.contextPath}/admin/users?action=new" class="btn btn-secondary btn-block" style="justify-content: flex-start;">+ Create User Account</a>
+            <a href="${pageContext.request.contextPath}/admin/content?action=new" class="btn btn-secondary btn-block" style="justify-content: flex-start;">+ Publish Fitness Guide</a>
+            <a href="${pageContext.request.contextPath}/admin/challenges" class="btn btn-secondary btn-block" style="justify-content: flex-start;">Manage Challenges</a>
+            <a href="${pageContext.request.contextPath}/admin/settings" class="btn btn-secondary btn-block" style="justify-content: flex-start;">System Configuration</a>
+            <a href="${pageContext.request.contextPath}/admin/activity" class="btn btn-secondary btn-block" style="justify-content: flex-start;">Inspect Audit Logs</a>
         </div>
     </div>
 </div>

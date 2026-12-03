@@ -1,119 +1,407 @@
 /**
- * PulseFit Application Script
- * Client-side enhancements for accessibility, form validation cues,
- * instant metric calculations, and interactive confirmations.
+ * PulseFit Application JavaScript
+ * Accessible navigation drawer, reduced-motion aware animations,
+ * live calorie estimation, Chart.js rendering, and confirmation modals.
  */
-document.addEventListener('DOMContentLoaded', function () {
-    // 1. Accessible auto-dismiss for flash alerts (5 seconds)
-    const alerts = document.querySelectorAll('.alert-dismissible, .alert');
-    alerts.forEach(function (alert) {
-        if (!alert.querySelector('.alert-close')) {
-            const closeBtn = document.createElement('button');
-            closeBtn.type = 'button';
-            closeBtn.className = 'alert-close';
-            closeBtn.setAttribute('aria-label', 'Close alert');
-            closeBtn.innerHTML = '&times;';
-            closeBtn.style.cssText = 'float: right; background: none; border: none; font-size: 18px; cursor: pointer; color: inherit; opacity: 0.7; margin-left: 10px; line-height: 1;';
-            closeBtn.onclick = function () {
-                alert.style.transition = 'opacity 0.3s ease, max-height 0.3s ease';
-                alert.style.opacity = '0';
-                setTimeout(function () { alert.remove(); }, 300);
-            };
-            alert.insertBefore(closeBtn, alert.firstChild);
-        }
+(function () {
+    'use strict';
+
+    const prefersReducedMotion =
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) ||
+        (navigator.deviceMemory && navigator.deviceMemory <= 2);
+
+    if (prefersReducedMotion) {
+        document.documentElement.classList.add('reduced-motion');
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        initMobileSidebar();
+        initRevealObserver();
+        initCounters();
+        initDismissibleAlerts();
+        initCalorieEstimator();
+        initConfirmModals();
+        initRejectReasonModal();
+        initCharts();
     });
 
-    // 2. Interactive Workout Form Helper: Auto-estimate calories burned
-    const durationInput = document.getElementById('durationMinutes');
-    const typeSelect = document.getElementById('workoutType');
-    const intensitySelect = document.getElementById('intensity');
-    const caloriesInput = document.getElementById('caloriesBurned');
+    function initMobileSidebar() {
+        const toggleBtn = document.getElementById('mobileMenuToggle');
+        const closeBtn = document.getElementById('sidebarCloseBtn');
+        const sidebar = document.getElementById('appSidebar');
+        const backdrop = document.getElementById('sidebarBackdrop');
 
-    if (durationInput && typeSelect && intensitySelect && caloriesInput) {
-        function calculateEstimatedCalories() {
-            // Only suggest if user hasn't typed a custom calorie value or if calorie is empty/0
-            const duration = parseInt(durationInput.value, 10);
-            if (isNaN(duration) || duration <= 0) return;
+        if (!sidebar || !toggleBtn) return;
 
-            // MET (Metabolic Equivalent of Task) table approximation
-            const metValues = {
-                'RUNNING': 9.8,
-                'CYCLING': 7.5,
-                'SWIMMING': 8.0,
-                'WEIGHT_TRAINING': 5.0,
-                'YOGA': 3.0,
-                'HIIT': 11.0,
-                'WALKING': 3.8,
-                'PILATES': 4.0,
-                'BOXING': 10.0,
-                'OTHER': 5.0
-            };
-
-            const intensityMultipliers = {
-                'LOW': 0.8,
-                'MEDIUM': 1.0,
-                'HIGH': 1.25,
-                'EXTREME': 1.5
-            };
-
-            const type = typeSelect.value || 'OTHER';
-            const intensity = intensitySelect.value || 'MEDIUM';
-
-            const baseMet = metValues[type] || 5.0;
-            const multiplier = intensityMultipliers[intensity] || 1.0;
-
-            // Estimated calories = MET * weight(kg: default ~70) * (duration / 60) * multiplier
-            const estimated = Math.round(baseMet * 70.0 * (duration / 60.0) * multiplier);
-
-            if (!caloriesInput.value || caloriesInput.dataset.autoCalculated === 'true') {
-                caloriesInput.value = estimated;
-                caloriesInput.dataset.autoCalculated = 'true';
+        function setOpen(open) {
+            sidebar.classList.toggle('is-open', open);
+            if (backdrop) backdrop.classList.toggle('is-active', open);
+            toggleBtn.setAttribute('aria-expanded', String(open));
+            if (open && closeBtn) {
+                closeBtn.focus();
             }
         }
 
-        durationInput.addEventListener('input', calculateEstimatedCalories);
-        typeSelect.addEventListener('change', calculateEstimatedCalories);
-        intensitySelect.addEventListener('change', calculateEstimatedCalories);
+        toggleBtn.addEventListener('click', function () {
+            setOpen(!sidebar.classList.contains('is-open'));
+        });
 
-        caloriesInput.addEventListener('input', function () {
-            // If user manually types something, mark as non-auto
-            caloriesInput.dataset.autoCalculated = 'false';
+        if (closeBtn) {
+            closeBtn.addEventListener('click', function () {
+                setOpen(false);
+                toggleBtn.focus();
+            });
+        }
+
+        if (backdrop) {
+            backdrop.addEventListener('click', function () {
+                setOpen(false);
+            });
+        }
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && sidebar.classList.contains('is-open')) {
+                setOpen(false);
+                toggleBtn.focus();
+            }
         });
     }
 
-    // 3. Client-side Form Validation Feedback
-    const validatedForms = document.querySelectorAll('form.needs-validation');
-    validatedForms.forEach(function (form) {
-        form.addEventListener('submit', function (event) {
-            if (!form.checkValidity()) {
-                event.preventDefault();
-                event.stopPropagation();
-            }
-            form.classList.add('was-validated');
-        }, false);
-    });
+    function initRevealObserver() {
+        const items = document.querySelectorAll('.reveal');
+        if (!items.length) return;
 
-    // 4. Client-side Quick Table Search (if data-table-filter attribute exists)
-    const searchInputs = document.querySelectorAll('[data-table-filter]');
-    searchInputs.forEach(function (searchInput) {
-        const tableSelector = searchInput.getAttribute('data-table-filter');
-        const targetTable = document.querySelector(tableSelector);
-        if (targetTable) {
-            searchInput.addEventListener('keyup', function () {
-                const term = searchInput.value.toLowerCase();
-                const rows = targetTable.querySelectorAll('tbody tr');
-                rows.forEach(function (row) {
-                    const text = row.textContent.toLowerCase();
-                    row.style.display = text.indexOf(term) > -1 ? '' : 'none';
-                });
+        if (prefersReducedMotion || !('IntersectionObserver' in window)) {
+            items.forEach(function (el) { el.classList.add('is-visible'); });
+            return;
+        }
+
+        const observer = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('is-visible');
+                    observer.unobserve(entry.target);
+                }
+            });
+        }, { threshold: 0.1 });
+
+        items.forEach(function (el) { observer.observe(el); });
+    }
+
+    function initCounters() {
+        const counters = document.querySelectorAll('[data-count-target]');
+        if (!counters.length || prefersReducedMotion) return;
+
+        counters.forEach(function (el) {
+            const target = parseFloat(el.getAttribute('data-count-target'));
+            if (isNaN(target) || target <= 0) return;
+
+            const isFloat = el.getAttribute('data-count-decimals') === 'true';
+            const duration = 520;
+            const startTime = performance.now();
+
+            function tick(now) {
+                const elapsed = Math.min(1, (now - startTime) / duration);
+                const eased = 1 - Math.pow(1 - elapsed, 3);
+                const value = target * eased;
+                el.textContent = isFloat ? value.toFixed(1) : String(Math.round(value));
+                if (elapsed < 1) {
+                    requestAnimationFrame(tick);
+                } else {
+                    el.textContent = isFloat ? target.toFixed(1) : String(target);
+                }
+            }
+
+            requestAnimationFrame(tick);
+        });
+    }
+
+    function initDismissibleAlerts() {
+        const alerts = document.querySelectorAll('.alert');
+        alerts.forEach(function (alert) {
+            if (alert.querySelector('.alert-close')) return;
+            const closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'alert-close';
+            closeBtn.setAttribute('aria-label', 'Dismiss message');
+            closeBtn.textContent = '×';
+            closeBtn.addEventListener('click', function () {
+                alert.remove();
+            });
+            alert.appendChild(closeBtn);
+        });
+    }
+
+    function initCalorieEstimator() {
+        const durationInput = document.getElementById('durationMinutes');
+        const categorySelect = document.getElementById('categoryId');
+        const intensitySelect = document.getElementById('intensity');
+        const caloriesInput = document.getElementById('caloriesBurned');
+
+        if (!durationInput || !intensitySelect || !caloriesInput) return;
+
+        if (caloriesInput.value) {
+            caloriesInput.dataset.manualEdit = 'true';
+        }
+
+        function computeEstimate() {
+            if (caloriesInput.dataset.manualEdit === 'true') return;
+            const duration = parseInt(durationInput.value, 10);
+            if (isNaN(duration) || duration <= 0) return;
+
+            let met = 6.0;
+            if (categorySelect && categorySelect.selectedIndex >= 0) {
+                const selectedOpt = categorySelect.options[categorySelect.selectedIndex];
+                const rawMet = selectedOpt ? parseFloat(selectedOpt.getAttribute('data-met')) : NaN;
+                if (!isNaN(rawMet) && rawMet > 0) met = rawMet;
+            }
+
+            const intensityFactors = { LOW: 0.75, MEDIUM: 1.0, HIGH: 1.35, EXTREME: 1.65 };
+            const factor = intensityFactors[intensitySelect.value] || 1.0;
+
+            caloriesInput.value = String(Math.round(met * 70.0 * (duration / 60.0) * factor));
+        }
+
+        durationInput.addEventListener('input', computeEstimate);
+        if (categorySelect) categorySelect.addEventListener('change', computeEstimate);
+        intensitySelect.addEventListener('change', computeEstimate);
+        caloriesInput.addEventListener('input', function () {
+            caloriesInput.dataset.manualEdit = caloriesInput.value.trim() !== '' ? 'true' : 'false';
+        });
+    }
+
+    function initConfirmModals() {
+        const modal = document.getElementById('pfConfirmModal');
+        const messageEl = document.getElementById('pfConfirmMessage');
+        const cancelBtn = document.getElementById('pfConfirmCancel');
+        const proceedBtn = document.getElementById('pfConfirmProceed');
+
+        let pendingForm = null;
+
+        document.addEventListener('submit', function (e) {
+            const form = e.target;
+            const msg = form && form.getAttribute ? form.getAttribute('data-confirm') : null;
+            if (!msg || form.dataset.confirmed === 'true') return;
+
+            e.preventDefault();
+            if (!modal || !messageEl || !proceedBtn) {
+                if (window.confirm(msg)) {
+                    form.dataset.confirmed = 'true';
+                    form.submit();
+                }
+                return;
+            }
+
+            pendingForm = form;
+            messageEl.textContent = msg;
+            modal.classList.add('is-open');
+            proceedBtn.focus();
+        });
+
+        if (!modal) return;
+
+        function closeModal() {
+            modal.classList.remove('is-open');
+            pendingForm = null;
+        }
+
+        if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+        if (proceedBtn) {
+            proceedBtn.addEventListener('click', function () {
+                if (pendingForm) {
+                    const targetForm = pendingForm;
+                    targetForm.dataset.confirmed = 'true';
+                    closeModal();
+                    targetForm.submit();
+                }
             });
         }
-    });
-});
+        modal.addEventListener('click', function (e) {
+            if (e.target === modal) closeModal();
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && modal.classList.contains('is-open')) closeModal();
+        });
+    }
 
-/**
- * Global accessible action confirmation
- */
-function confirmAction(message) {
-    return confirm(message || 'Are you sure you want to proceed with this action? This operation cannot be undone.');
-}
+    function initRejectReasonModal() {
+        const modal = document.getElementById('pfRejectModal');
+        const inputEl = document.getElementById('pfRejectReasonInput');
+        const cancelBtn = document.getElementById('pfRejectCancel');
+        const confirmBtn = document.getElementById('pfRejectSubmit');
+        if (!modal || !inputEl || !confirmBtn) return;
+
+        let targetForm = null;
+
+        document.addEventListener('submit', function (e) {
+            const form = e.target;
+            if (!form || !form.hasAttribute('data-reject-modal') || form.dataset.confirmed === 'true') return;
+            e.preventDefault();
+            targetForm = form;
+            inputEl.value = 'Content does not meet health and editorial standards.';
+            modal.classList.add('is-open');
+            inputEl.focus();
+        });
+
+        function close() {
+            modal.classList.remove('is-open');
+            targetForm = null;
+        }
+
+        if (cancelBtn) cancelBtn.addEventListener('click', close);
+        confirmBtn.addEventListener('click', function () {
+            if (!targetForm) return;
+            const reasonField = targetForm.querySelector('input[name="rejectionReason"]');
+            if (reasonField) {
+                reasonField.value = inputEl.value.trim();
+            }
+            const formToSubmit = targetForm;
+            formToSubmit.dataset.confirmed = 'true';
+            close();
+            formToSubmit.submit();
+        });
+        modal.addEventListener('click', function (e) {
+            if (e.target === modal) close();
+        });
+    }
+
+    function readJsonScript(id) {
+        const node = document.getElementById(id);
+        if (!node || !node.textContent) return null;
+        try {
+            return JSON.parse(node.textContent);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function readChartData(canvas, scriptId) {
+        const attr = canvas && canvas.getAttribute('data-series');
+        if (attr) {
+            try { return JSON.parse(attr); } catch (e) { return null; }
+        }
+        return readJsonScript(scriptId);
+    }
+
+    function initCharts() {
+        if (typeof window.Chart === 'undefined') return;
+
+        const animDuration = prefersReducedMotion ? 0 : 450;
+        const gridColor = 'rgba(255, 255, 255, 0.07)';
+        const tickColor = '#a1abb8';
+
+        // 1. Dashboard 14-day Trend Chart
+        const dashCanvas = document.getElementById('dashboardWeeklyChart');
+        const dashData = readChartData(dashCanvas, 'weeklyTrendsData');
+        if (dashCanvas && Array.isArray(dashData) && dashData.length > 0) {
+            new window.Chart(dashCanvas.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: dashData.map(function (d) { return d.date; }),
+                    datasets: [
+                        {
+                            label: 'Active Minutes',
+                            data: dashData.map(function (d) { return d.minutes; }),
+                            backgroundColor: 'rgba(210, 255, 45, 0.85)',
+                            borderRadius: 6,
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: 'Calories (kcal)',
+                            data: dashData.map(function (d) { return d.calories; }),
+                            type: 'line',
+                            borderColor: '#38bdf8',
+                            backgroundColor: '#38bdf8',
+                            tension: 0.25,
+                            yAxisID: 'y1'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: animDuration },
+                    plugins: { legend: { labels: { color: '#f3f5f8' } } },
+                    scales: {
+                        x: { ticks: { color: tickColor }, grid: { color: gridColor } },
+                        y: { position: 'left', ticks: { color: tickColor }, grid: { color: gridColor } },
+                        y1: { position: 'right', ticks: { color: tickColor }, grid: { drawOnChartArea: false } }
+                    }
+                }
+            });
+        }
+
+        // 2. Progress Analytics 28-day Chart
+        const dailyCanvas = document.getElementById('dailyVolumeChart');
+        const dailyTrends = readChartData(dailyCanvas, 'dailyTrendsData');
+        if (dailyCanvas && Array.isArray(dailyTrends) && dailyTrends.length > 0) {
+            new window.Chart(dailyCanvas.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: dailyTrends.map(function (d) { return d.date; }),
+                    datasets: [
+                        {
+                            label: 'Duration (min)',
+                            data: dailyTrends.map(function (d) { return d.minutes; }),
+                            backgroundColor: 'rgba(210, 255, 45, 0.85)',
+                            borderRadius: 6,
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: 'Calories (kcal)',
+                            data: dailyTrends.map(function (d) { return d.calories; }),
+                            type: 'line',
+                            borderColor: '#38bdf8',
+                            backgroundColor: '#38bdf8',
+                            tension: 0.25,
+                            yAxisID: 'y1'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: animDuration },
+                    plugins: { legend: { labels: { color: '#f3f5f8' } } },
+                    scales: {
+                        x: { ticks: { color: tickColor }, grid: { color: gridColor } },
+                        y: { position: 'left', ticks: { color: tickColor }, grid: { color: gridColor }, title: { display: true, text: 'Minutes', color: tickColor } },
+                        y1: { position: 'right', ticks: { color: tickColor }, grid: { drawOnChartArea: false }, title: { display: true, text: 'Calories', color: tickColor } }
+                    }
+                }
+            });
+        }
+
+        // 3. Intensity Doughnut Chart
+        const intensityCanvas = document.getElementById('intensityDoughnutChart');
+        const intensityDist = readChartData(intensityCanvas, 'intensityDistData');
+        if (intensityCanvas && Array.isArray(intensityDist) && intensityDist.length > 0) {
+            const palette = {
+                LOW: '#22c55e',
+                MEDIUM: '#38bdf8',
+                HIGH: '#f59e0b',
+                EXTREME: '#fb7185'
+            };
+            const labels = intensityDist.map(function (i) { return i.intensity; });
+            new window.Chart(intensityCanvas.getContext('2d'), {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: intensityDist.map(function (i) { return i.count; }),
+                        backgroundColor: labels.map(function (l) { return palette[l] || '#94a3b8'; }),
+                        borderColor: '#131820',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: animDuration },
+                    plugins: { legend: { position: 'bottom', labels: { color: '#f3f5f8' } } }
+                }
+            });
+        }
+    }
+}());

@@ -1,93 +1,93 @@
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
 <jsp:include page="/WEB-INF/views/common/header.jsp"/>
 <jsp:include page="/WEB-INF/views/common/sidebar.jsp"/>
 
 <c:if test="${not empty successMessage}">
-    <div class="alert alert-success">${successMessage}</div>
+    <div class="alert alert-success" role="status"><c:out value="${successMessage}"/></div>
 </c:if>
 <c:if test="${not empty errorMessage}">
-    <div class="alert alert-danger">${errorMessage}</div>
+    <div class="alert alert-danger" role="alert"><c:out value="${errorMessage}"/></div>
 </c:if>
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px;">
+<div class="page-head">
     <div>
-        <h1 style="font-size: 22px;">Community Fitness Challenges</h1>
-        <p style="color: var(--text-secondary); font-size: 14px;">Join structured fitness challenges to stay motivated, earn achievement badges, and track your streaks.</p>
+        <h1>Community Fitness Challenges</h1>
+        <p class="page-head-sub">Enroll in challenges to unlock badges automatically as your workouts accumulate.</p>
     </div>
-    <a href="${pageContext.request.contextPath}/challenges?view=history" class="btn btn-secondary">View My Challenge History</a>
+    <a href="${pageContext.request.contextPath}/challenges?view=history" class="btn btn-secondary btn-sm">View My History</a>
 </div>
 
 <c:choose>
     <c:when test="${empty challenges}">
         <div class="card empty-state">
-            <h3>No active challenges currently</h3>
-            <p>New challenges will be posted by the fitness community administrators shortly.</p>
+            <h3>No challenges posted yet</h3>
+            <p>Check back soon for upcoming community training challenges.</p>
         </div>
     </c:when>
     <c:otherwise>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 24px;">
+        <div class="grid-auto-cards">
             <c:forEach var="ch" items="${challenges}">
-                <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; border-top: 4px solid ${ch.userJoined ? 'var(--primary)' : 'var(--border-color)'};">
+                <article class="card" style="display: flex; flex-direction: column; justify-content: space-between; border-top: 3px solid ${ch.userJoined ? 'var(--lime)' : 'var(--border-subtle)'};">
                     <div>
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                            <span class="badge ${ch.active ? 'badge-active' : 'badge-expired'}">
-                                ${ch.active ? 'Active Challenge' : 'Past Challenge'}
+                            <span class="badge ${ch.active ? 'badge-low' : 'badge-expired'}">
+                                ${ch.active ? 'Active' : 'Closed'}
                             </span>
-                            <span style="font-size: 12.5px; color: var(--text-muted);">${ch.durationDays} Days Duration</span>
+                            <span style="font-size: 0.78rem; color: var(--text-muted);"><c:out value="${ch.durationDays}"/> Days</span>
                         </div>
 
-                        <h3 style="font-size: 17px; margin-bottom: 6px;">${ch.title}</h3>
-                        <p style="font-size: 13.5px; color: var(--text-secondary); margin-bottom: 14px; line-height: 1.5;">
-                            ${ch.description}
+                        <h2 style="font-size: 1.1rem; margin-bottom: 8px;"><c:out value="${ch.title}"/></h2>
+                        <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 14px;">
+                            <c:out value="${ch.description}"/>
                         </p>
 
-                        <div style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px; margin-bottom: 16px;">
-                            <div style="font-size: 13px; margin-bottom: 4px;">
-                                Target: <strong>${ch.targetGoal} ${ch.targetMetric.displayName}</strong>
+                        <div style="background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 12px; margin-bottom: 16px;">
+                            <div style="font-size: 0.84rem; margin-bottom: 4px;">
+                                Target: <strong><c:out value="${ch.targetGoal}"/> <c:out value="${ch.targetMetric.displayName}"/></strong>
                             </div>
-                            <div style="font-size: 12.5px; color: #b45309;">
-                                Award: <strong>${ch.badgeName}</strong>
+                            <div style="font-size: 0.82rem; color: var(--lime);">
+                                Award Badge: <strong><c:out value="${ch.badgeName}"/></strong>
                             </div>
-                            <div style="font-size: 12px; color: var(--text-muted); margin-top: 6px;">
-                                Window: ${ch.startDate} to ${ch.endDate} • ${ch.participantCount} participant(s)
+                            <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 6px;">
+                                <c:out value="${ch.startDate}"/> to <c:out value="${ch.endDate}"/> &middot; <c:out value="${ch.participantCount}"/> participant(s)
                             </div>
                         </div>
 
                         <c:if test="${ch.userJoined}">
+                            <c:set var="pct" value="${ch.targetGoal > 0 ? Math.min(100, Math.round((ch.userProgress * 100.0) / ch.targetGoal)) : 0}"/>
                             <div style="margin-bottom: 16px;">
-                                <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; margin-bottom: 4px;">
+                                <div style="display: flex; justify-content: space-between; font-size: 0.84rem; font-weight: 600; margin-bottom: 4px;">
                                     <span>Your Progress</span>
-                                    <span>${ch.userProgress} / ${ch.targetGoal} (${Math.round((ch.userProgress * 100.0) / ch.targetGoal)}%)</span>
+                                    <span><c:out value="${ch.userProgress}"/> / <c:out value="${ch.targetGoal}"/> (<c:out value="${pct}"/>%)</span>
                                 </div>
                                 <div class="progress-container">
-                                    <div class="progress-bar" style="width: ${Math.min(100, Math.round((ch.userProgress * 100.0) / ch.targetGoal))}%; background-color: ${ch.userStatus == 'COMPLETED' ? '#16a34a' : 'var(--primary)'};"></div>
+                                    <div class="progress-bar ${ch.userStatus == 'COMPLETED' ? 'progress-bar-success' : ''}" style="width: ${pct}%;"></div>
                                 </div>
                                 <c:if test="${ch.userStatus == 'COMPLETED'}">
-                                    <span style="font-size: 12px; color: #16a34a; font-weight: 600;">Challenge Completed! Badge Earned</span>
+                                    <span class="badge badge-low">Completed &mdash; Badge Earned</span>
                                 </c:if>
                             </div>
                         </c:if>
                     </div>
 
-                    <!-- Enrollment Button -->
-                    <div style="border-top: 1px solid var(--border-color); padding-top: 14px;">
+                    <div style="border-top: 1px solid var(--border-subtle); padding-top: 14px;">
                         <c:choose>
                             <c:when test="${ch.userJoined}">
-                                <form action="${pageContext.request.contextPath}/challenges" method="POST" onsubmit="return confirmAction('Leave this challenge? You will no longer track progress towards it.');">
+                                <form action="${pageContext.request.contextPath}/challenges" method="POST"
+                                      data-confirm="Leave this challenge? Your recorded challenge progress will be removed.">
                                     <input type="hidden" name="action" value="leave">
                                     <input type="hidden" name="challengeId" value="${ch.id}">
-                                    <input type="hidden" name="csrfToken" value="${sessionScope.CSRF_TOKEN}">
-                                    <button type="submit" class="btn btn-secondary btn-sm btn-block" style="color: var(--danger);">
-                                        Leave Challenge
-                                    </button>
+                                    <input type="hidden" name="csrfToken" value="${fn:escapeXml(sessionScope.CSRF_TOKEN)}">
+                                    <button type="submit" class="btn btn-danger btn-sm btn-block">Leave Challenge</button>
                                 </form>
                             </c:when>
                             <c:otherwise>
                                 <form action="${pageContext.request.contextPath}/challenges" method="POST">
                                     <input type="hidden" name="action" value="join">
                                     <input type="hidden" name="challengeId" value="${ch.id}">
-                                    <input type="hidden" name="csrfToken" value="${sessionScope.CSRF_TOKEN}">
+                                    <input type="hidden" name="csrfToken" value="${fn:escapeXml(sessionScope.CSRF_TOKEN)}">
                                     <button type="submit" class="btn btn-primary btn-block" ${!ch.active ? 'disabled' : ''}>
                                         ${ch.active ? 'Join Challenge' : 'Challenge Closed'}
                                     </button>
@@ -95,9 +95,18 @@
                             </c:otherwise>
                         </c:choose>
                     </div>
-                </div>
+                </article>
             </c:forEach>
         </div>
+
+        <c:if test="${totalPages > 1}">
+            <nav class="pagination" aria-label="Challenges pages">
+                <c:forEach var="p" begin="1" end="${totalPages}">
+                    <a href="${pageContext.request.contextPath}/challenges?page=${p}"
+                       class="btn btn-sm ${p == currentPage ? 'btn-primary' : 'btn-secondary'}">${p}</a>
+                </c:forEach>
+            </nav>
+        </c:if>
     </c:otherwise>
 </c:choose>
 

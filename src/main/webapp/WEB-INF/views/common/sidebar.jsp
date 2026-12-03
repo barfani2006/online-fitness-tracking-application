@@ -1,67 +1,61 @@
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
 
-<aside class="sidebar">
+<aside id="appSidebar" class="sidebar" aria-label="Member navigation">
     <div class="sidebar-header">
-        <span class="brand-badge">PulseFit</span>
-        <span class="brand-title">Fitness Tracker</span>
+        <a class="brand-lockup" href="${pageContext.request.contextPath}/dashboard">
+            <span class="brand-badge">PF</span>
+            <span>PulseFit</span>
+        </a>
+        <button type="button" id="sidebarCloseBtn" class="sidebar-close" aria-label="Close navigation menu">&times;</button>
     </div>
 
     <nav class="sidebar-nav">
         <a href="${pageContext.request.contextPath}/dashboard"
-           class="nav-link ${activeNav == 'dashboard' ? 'active' : ''}">
-            <span>Dashboard</span>
-        </a>
+           class="nav-link ${activeNav == 'dashboard' ? 'active' : ''}">Dashboard</a>
         <a href="${pageContext.request.contextPath}/workouts"
-           class="nav-link ${activeNav == 'workouts' ? 'active' : ''}">
-            <span>My Workouts</span>
-        </a>
+           class="nav-link ${activeNav == 'workouts' ? 'active' : ''}">My Workouts</a>
         <a href="${pageContext.request.contextPath}/workouts/progress"
-           class="nav-link ${activeNav == 'progress' ? 'active' : ''}">
-            <span>Progress Analytics</span>
-        </a>
+           class="nav-link ${activeNav == 'progress' ? 'active' : ''}">Progress Analytics</a>
         <a href="${pageContext.request.contextPath}/goals"
-           class="nav-link ${activeNav == 'goals' ? 'active' : ''}">
-            <span>Fitness Goals</span>
-        </a>
+           class="nav-link ${activeNav == 'goals' ? 'active' : ''}">Fitness Goals</a>
         <a href="${pageContext.request.contextPath}/challenges"
-           class="nav-link ${activeNav == 'challenges' ? 'active' : ''}">
-            <span>Challenges</span>
-        </a>
+           class="nav-link ${activeNav == 'challenges' ? 'active' : ''}">Challenges</a>
         <a href="${pageContext.request.contextPath}/recommendations"
-           class="nav-link ${activeNav == 'recommendations' ? 'active' : ''}">
-            <span>Recommendations</span>
-        </a>
+           class="nav-link ${activeNav == 'recommendations' ? 'active' : ''}">Insights &amp; Guides</a>
+        <a href="${pageContext.request.contextPath}/content/submit"
+           class="nav-link ${activeNav == 'content-submit' ? 'active' : ''}">Submit Guide</a>
         <a href="${pageContext.request.contextPath}/profile"
-           class="nav-link ${activeNav == 'profile' ? 'active' : ''}">
-            <span>Profile & Health</span>
-        </a>
+           class="nav-link ${activeNav == 'profile' ? 'active' : ''}">Profile &amp; Health</a>
+
         <c:if test="${sessionScope.currentUser.admin}">
-            <div style="margin: 12px 10px 4px 10px; font-size: 11px; text-transform: uppercase; color: #64748b; letter-spacing: 0.5px;">
-                Administration
-            </div>
-            <a href="${pageContext.request.contextPath}/admin/dashboard" class="nav-link">
-                <span>Switch to Admin</span>
-            </a>
+            <div class="sidebar-section-label">Administration</div>
+            <a href="${pageContext.request.contextPath}/admin/dashboard" class="nav-link">Admin Console</a>
         </c:if>
     </nav>
 
     <div class="sidebar-footer">
         <div class="user-snippet">
-            <span class="name">${sessionScope.currentUser.fullName}</span>
-            <span class="email">${sessionScope.currentUser.email}</span>
+            <span class="name"><c:out value="${sessionScope.currentUser.fullName}"/></span>
+            <span class="email"><c:out value="${sessionScope.currentUser.email}"/></span>
         </div>
-        <a href="${pageContext.request.contextPath}/logout" class="btn btn-secondary btn-sm btn-block" style="background: #1e293b; color: #e2e8f0; border-color: #334155;">
-            Log Out
-        </a>
+        <form action="${pageContext.request.contextPath}/logout" method="POST">
+            <input type="hidden" name="csrfToken" value="${fn:escapeXml(sessionScope.CSRF_TOKEN)}">
+            <button type="submit" class="btn btn-secondary btn-sm btn-block">Sign Out</button>
+        </form>
     </div>
 </aside>
 
 <div class="main-wrapper">
     <header class="top-bar">
-        <div class="top-bar-title">${not empty pageHeading ? pageHeading : "Dashboard"}</div>
-        <div style="font-size: 13.5px; color: var(--text-secondary);">
-            Active User: <strong>${sessionScope.currentUser.fullName}</strong>
+        <div class="top-bar-left">
+            <button type="button" id="mobileMenuToggle" class="mobile-menu-toggle"
+                    aria-label="Open navigation menu" aria-controls="appSidebar" aria-expanded="false">&#9776;</button>
+            <div class="top-bar-title"><c:out value="${not empty pageHeading ? pageHeading : 'Dashboard'}"/></div>
+        </div>
+        <div class="top-bar-meta">
+            Member: <strong><c:out value="${sessionScope.currentUser.fullName}"/></strong>
         </div>
     </header>
-    <div class="content-body">
+    <main id="main-content" class="content-body">

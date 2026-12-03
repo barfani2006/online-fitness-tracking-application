@@ -9,13 +9,13 @@
     <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/css/styles.css">
 </head>
 <body class="auth-wrapper">
-    <div class="auth-card" style="text-align: center;">
-        <span class="brand-badge" style="background: var(--danger); font-size: 14px;">Access Denied</span>
-        <h1 style="margin: 16px 0 8px 0; font-size: 26px;">403 Forbidden</h1>
-        <p style="color: var(--text-secondary); margin-bottom: 24px;">
-            ${not empty errorMessage ? errorMessage : "You do not have administrative permission to view this resource."}
-        </p>
-        <a href="${pageContext.request.contextPath}/dashboard" class="btn btn-primary">Return to Dashboard</a>
-    </div>
+<main class="auth-card" style="text-align: center;">
+    <span class="badge badge-extreme">403 Forbidden</span>
+    <h1 style="margin: 16px 0 8px;">Access Denied</h1>
+    <p style="color: var(--text-secondary); margin-bottom: 24px;">
+        <c:out value="${not empty errorMessage ? errorMessage : 'You do not have permission to access this resource.'}"/>
+    </p>
+    <a href="${pageContext.request.contextPath}/dashboard" class="btn btn-primary">Return to Dashboard</a>
+</main>
 </body>
 </html>

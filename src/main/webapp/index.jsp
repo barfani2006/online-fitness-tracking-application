@@ -1,98 +1,175 @@
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#f5f5f2">
-  <meta name="description" content="PulseFit — a considered space to track training, build consistency and understand your progress.">
-  <title>PulseFit — Make progress visible</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/css/styles.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0c0f14">
+    <meta name="description" content="PulseFit — Precision workout tracking, goal analytics, community challenges, and rule-based training insights.">
+    <title>PulseFit — Precision Fitness Tracking</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/css/styles.css">
 </head>
-<body class="landing-page">
-  <header class="site-nav">
-    <a class="site-brand" href="${pageContext.request.contextPath}/" aria-label="PulseFit home">
-      <span class="brand-mark">p<span>.</span></span><span>pulsefit</span>
-    </a>
-    <nav class="site-links" aria-label="Main navigation">
-      <a href="#approach">Approach</a><a href="#features">Features</a><a href="#platform">Platform</a>
-    </nav>
-    <div class="site-actions">
-      <c:choose>
-        <c:when test="${not empty sessionScope.currentUser}">
-          <a class="nav-login" href="${pageContext.request.contextPath}/dashboard">Dashboard <span>↗</span></a>
-          <a class="button button-dark" href="${pageContext.request.contextPath}/logout">Sign out</a>
-        </c:when>
-        <c:otherwise>
-          <a class="nav-login" href="${pageContext.request.contextPath}/login">Log in</a>
-          <a class="button button-dark" href="${pageContext.request.contextPath}/register">Get started <span>↗</span></a>
-        </c:otherwise>
-      </c:choose>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+
+<header class="landing-nav">
+    <div class="landing-nav-inner">
+        <a class="brand-lockup" href="${pageContext.request.contextPath}/" aria-label="PulseFit home">
+            <span class="brand-badge">PF</span>
+            <span>PulseFit</span>
+        </a>
+
+        <nav class="landing-links" aria-label="Primary sections">
+            <a href="#features">Features</a>
+            <a href="#workflow">Workflow</a>
+            <a href="#guidance">Guidance</a>
+        </nav>
+
+        <div class="action-row">
+            <c:choose>
+                <c:when test="${not empty sessionScope.currentUser}">
+                    <a href="${pageContext.request.contextPath}${sessionScope.currentUser.admin ? '/admin/dashboard' : '/dashboard'}"
+                       class="btn btn-primary btn-sm">Dashboard</a>
+                    <form action="${pageContext.request.contextPath}/logout" method="POST">
+                        <input type="hidden" name="csrfToken" value="${fn:escapeXml(sessionScope.CSRF_TOKEN)}">
+                        <button type="submit" class="btn btn-secondary btn-sm">Sign Out</button>
+                    </form>
+                </c:when>
+                <c:otherwise>
+                    <a href="${pageContext.request.contextPath}/login" class="btn btn-secondary btn-sm">Sign In</a>
+                    <a href="${pageContext.request.contextPath}/register" class="btn btn-primary btn-sm">Create Account</a>
+                </c:otherwise>
+            </c:choose>
+        </div>
     </div>
-  </header>
+</header>
 
-  <main>
-    <section class="hero-shell">
-      <div class="hero-copy reveal">
-        <div class="eyebrow"><span class="eyebrow-dot"></span> YOUR TRAINING, IN CLEAR FOCUS</div>
-        <h1>Progress looks<br>good <em>on you.</em></h1>
-        <p class="hero-description">A calmer way to understand your training. Build consistency, follow your goals, and see the work add up — one session at a time.</p>
-        <div class="hero-buttons">
-          <a class="button button-dark button-large" href="${pageContext.request.contextPath}/register">Start your journey <span>↗</span></a>
-          <a class="text-link" href="#features">Explore the platform <span>↓</span></a>
+<main id="main-content">
+    <section class="landing-section hero-grid">
+        <div class="reveal">
+            <div class="hero-kicker">
+                <span class="hero-kicker-dot" aria-hidden="true"></span>
+                <span>Discipline Measured Clearly</span>
+            </div>
+            <h1 class="hero-headline">
+                Train with intent.<br>
+                See every <span class="accent">session add up.</span>
+            </h1>
+            <p class="hero-copy">
+                PulseFit unites structured workout logging, goal milestones, community challenges, and transparent rule-based recovery insights inside a focused dark-graphite workspace.
+            </p>
+            <div class="action-row">
+                <c:choose>
+                    <c:when test="${not empty sessionScope.currentUser}">
+                        <a href="${pageContext.request.contextPath}/dashboard" class="btn btn-primary btn-lg">Open Member Dashboard</a>
+                    </c:when>
+                    <c:otherwise>
+                        <a href="${pageContext.request.contextPath}/register" class="btn btn-primary btn-lg">Start Free Account</a>
+                        <a href="${pageContext.request.contextPath}/login" class="btn btn-secondary btn-lg">Sign In</a>
+                    </c:otherwise>
+                </c:choose>
+            </div>
         </div>
-        <div class="hero-proof"><div class="avatar-stack"><i>F</i><i>M</i><i>A</i></div><span>Built for steady progress<br><strong>Not overnight promises.</strong></span></div>
-      </div>
-      <div class="hero-art reveal reveal-delay">
-        <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
-        <div class="art-glow"></div>
-        <div class="hero-photo"><img src="https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=1200&q=85" alt="Sunlit modern training studio"></div>
-        <div class="floating-note note-top"><span class="note-icon">↗</span><span><small>THE LONG GAME</small><strong>Consistency wins.</strong></span></div>
-        <div class="floating-note note-bottom"><div class="mini-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span><small>YOUR ROUTINE</small><strong>One day at a time</strong></span></div>
-        <div class="art-index">01 / 04 <span>—</span> FIND YOUR RHYTHM</div>
-      </div>
-      <div class="hero-side-label">MOVE WITH INTENTION · STAY WITH IT ·</div>
-    </section>
 
-    <section class="ticker" aria-label="Platform principles"><div class="ticker-track"><span>TRAIN WITH INTENTION</span><b>✳</b><span>MEASURE WHAT MATTERS</span><b>✳</b><span>MAKE IT A PRACTICE</span><b>✳</b><span>TRAIN WITH INTENTION</span><b>✳</b><span>MEASURE WHAT MATTERS</span><b>✳</b></div></section>
+        <div class="hero-visual reveal" aria-label="PulseFit system capabilities preview">
+            <div class="pulse-telemetry">
+                <div class="pulse-row">
+                    <div>
+                        <strong>Workout &amp; Calorie Engine</strong>
+                        <span>MET-calibrated estimation across 8 training categories</span>
+                    </div>
+                    <span class="badge badge-lime">Tracked</span>
+                </div>
 
-    <section class="intro-section section-wrap" id="approach">
-      <div class="section-kicker">01 — A BETTER RELATIONSHIP WITH PROGRESS</div>
-      <div class="intro-grid"><h2>Less noise.<br><em>More momentum.</em></h2><div class="intro-copy"><p>Fitness is personal. Your tracking should be, too. PulseFit brings your workouts, goals and training patterns into one focused space — so you can make thoughtful decisions about what comes next.</p><a class="underlined-link" href="${pageContext.request.contextPath}/register">Make room for progress <span>↗</span></a></div></div>
-    </section>
+                <svg class="hero-svg-wave" viewBox="0 0 420 96" role="img" aria-label="Training cadence waveform">
+                    <path class="hero-svg-line" d="M 8 68 L 58 68 L 78 52 L 96 76 L 122 24 L 146 82 L 172 48 L 204 54 L 236 16 L 262 78 L 292 42 L 330 58 L 368 32 L 412 46"/>
+                </svg>
 
-    <section class="feature-section" id="features">
-      <div class="section-wrap">
-        <div class="feature-heading"><div><div class="section-kicker">02 — THE TOOLKIT</div><h2>Everything in rhythm.</h2></div><p>Simple tools. Useful signals.<br>A clearer view of your effort.</p></div>
-        <div class="feature-grid-premium">
-          <article class="feature-card feature-wide"><div class="feature-number">01 / TRACK</div><div class="feature-visual workout-visual"><div class="visual-ring"></div><div class="visual-caption">SHOW UP<br><strong>Log the work.</strong></div><span class="visual-chip">WORKOUT LOG</span></div><h3>Your training, remembered.</h3><p>Record activities, duration and intensity. Keep your history organised and easy to revisit.</p></article>
-          <article class="feature-card"><div class="feature-number">02 / UNDERSTAND</div><div class="chart-visual"><div class="chart-topline"><span>WEEKLY ACTIVITY</span><b>↗</b></div><div class="chart-bars"><i style="height:38%"></i><i style="height:62%"></i><i style="height:47%"></i><i style="height:82%"></i><i style="height:58%"></i><i style="height:94%"></i><i style="height:70%"></i></div><div class="chart-days"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div></div><h3>See the bigger picture.</h3><p>Turn your activity history into helpful patterns, summaries and progress insights.</p></article>
-          <article class="feature-card"><div class="feature-number">03 / COMMIT</div><div class="goal-visual"><div class="goal-circle"><div><strong>72<span>%</span></strong><small>IN MOTION</small></div></div><div class="goal-lines"><i></i><i></i><i></i></div></div><h3>Give your goals direction.</h3><p>Set measurable targets, follow milestones and keep your next step in view.</p></article>
-          <article class="feature-card feature-wide feature-community"><div class="feature-number">04 / CONNECT</div><div class="community-visual"><div class="community-orb orb-a"></div><div class="community-orb orb-b"></div><div class="community-orb orb-c"></div><span>BETTER, TOGETHER.</span></div><h3>A little shared momentum.</h3><p>Join community challenges, work toward milestones and celebrate consistency together.</p></article>
+                <div class="pulse-row">
+                    <div>
+                        <strong>Atomic Goal Synchronization</strong>
+                        <span>Every logged session updates active goals &amp; challenges</span>
+                    </div>
+                    <span class="badge badge-active">Synced</span>
+                </div>
+
+                <div class="pulse-row">
+                    <div>
+                        <strong>Role-Based Governance</strong>
+                        <span>Separate member workspace &amp; audited admin console</span>
+                    </div>
+                    <span class="badge badge-medium">Protected</span>
+                </div>
+            </div>
         </div>
-      </div>
     </section>
 
-    <section class="platform-section section-wrap" id="platform">
-      <div class="platform-panel"><div class="platform-copy"><div class="section-kicker">03 — YOUR SPACE TO GROW</div><h2>A dashboard that<br><em>keeps it clear.</em></h2><p>Bring your latest sessions, active goals and useful recommendations together. No clutter, just the information that helps you keep moving.</p><a class="button button-light button-large" href="${pageContext.request.contextPath}/register">Explore your dashboard <span>↗</span></a></div><div class="dashboard-preview"><div class="preview-top"><span class="preview-brand"><i>p.</i> pulsefit</span><span class="preview-pill">YOUR OVERVIEW</span></div><div class="preview-greeting">Good things take practice.<small>HERE'S YOUR SNAPSHOT</small></div><div class="preview-stats"><div><small>SESSIONS</small><strong>12</strong><span>this month</span></div><div><small>ACTIVE TIME</small><strong>8.4<span>h</span></strong><span>and counting</span></div><div><small>GOALS</small><strong>03</strong><span>in progress</span></div></div><div class="preview-activity"><div><span>ACTIVITY FLOW</span><b>LAST 7 DAYS</b></div><div class="preview-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="preview-footer"><span><i></i> YOUR PACE. YOUR PROGRESS.</span><span>01 — 07</span></div></div></div>
+    <section id="features" class="landing-section">
+        <div class="page-head reveal">
+            <div>
+                <div class="stat-label" style="color: var(--lime);">Core Capabilities</div>
+                <h2>Every module built for real training workflows.</h2>
+            </div>
+        </div>
+
+        <div class="feature-grid-cinematic">
+            <article class="card card-interactive reveal">
+                <div class="feature-index">01 / LOGGING</div>
+                <h3>Workout Tracking &amp; Search</h3>
+                <p class="page-head-sub">Log sessions with activity type, intensity, duration, calories, and notes. Search, filter by date or category, sort, and paginate history cleanly.</p>
+            </article>
+            <article class="card card-interactive reveal">
+                <div class="feature-index">02 / ANALYTICS</div>
+                <h3>Visual Progress Charts</h3>
+                <p class="page-head-sub">Inspect 14-day and 28-day duration/calorie trends, intensity distribution doughnuts, consistency scoring, and category breakdowns.</p>
+            </article>
+            <article class="card card-interactive reveal">
+                <div class="feature-index">03 / GOALS</div>
+                <h3>Milestone Goal Tracking</h3>
+                <p class="page-head-sub">Create measurable targets for workout count, active minutes, calories burned, or target weight with automatic and manual progress updates.</p>
+            </article>
+            <article class="card card-interactive reveal" id="workflow">
+                <div class="feature-index">04 / COMMUNITY</div>
+                <h3>Structured Challenges</h3>
+                <p class="page-head-sub">Enroll in time-bounded community challenges, earn completion badges automatically as you train, and review participation history.</p>
+            </article>
+            <article class="card card-interactive reveal" id="guidance">
+                <div class="feature-index">05 / INSIGHTS</div>
+                <h3>Rule-Based Guidance</h3>
+                <p class="page-head-sub">Transparent deterministic rules highlight recovery spacing, weekly minute volume, and upcoming goal deadlines—without unverified medical claims.</p>
+            </article>
+            <article class="card card-interactive reveal">
+                <div class="feature-index">06 / SECURITY</div>
+                <h3>Admin &amp; Audit Console</h3>
+                <p class="page-head-sub">Manage member roles and status, moderate community fitness articles, configure platform limits, and inspect asynchronous audit trails.</p>
+            </article>
+        </div>
     </section>
 
-    <section class="closing-section section-wrap"><div class="section-kicker">04 — START WHERE YOU ARE</div><h2>Make today<br><em>count.</em></h2><p>Build a routine that feels like yours. The next step is a good place to begin.</p><a class="button button-dark button-large" href="${pageContext.request.contextPath}/register">Create your free account <span>↗</span></a></section>
-  </main>
+    <section class="landing-section">
+        <div class="cta-panel reveal">
+            <h2>Ready to build lasting training consistency?</h2>
+            <p>Create your PulseFit member profile to begin logging workouts, setting personal targets, and tracking measurable momentum.</p>
+            <div class="action-row" style="justify-content: center;">
+                <a href="${pageContext.request.contextPath}/register" class="btn btn-primary btn-lg">Create Free Account</a>
+                <a href="${pageContext.request.contextPath}/login" class="btn btn-secondary btn-lg">Sign In</a>
+            </div>
+        </div>
+    </section>
+</main>
 
-  <footer class="site-footer"><a class="site-brand" href="${pageContext.request.contextPath}/"><span class="brand-mark">p<span>.</span></span><span>pulsefit</span></a><span>© 2026 PULSEFIT · BUILT FOR THE LONG GAME</span><span>TEAM GENERAL CODERS</span></footer>
-  <script>
-    (function () {
-      var items = document.querySelectorAll('.reveal');
-      if (!('IntersectionObserver' in window)) { items.forEach(function (item) { item.classList.add('is-visible'); }); return; }
-      var observer = new IntersectionObserver(function (entries) { entries.forEach(function (entry) { if (entry.isIntersecting) { entry.target.classList.add('is-visible'); observer.unobserve(entry.target); } }); }, { threshold: 0.12 });
-      items.forEach(function (item) { observer.observe(item); });
-      document.querySelectorAll('a[href^="#"]').forEach(function (link) { link.addEventListener('click', function (event) { var target = document.querySelector(link.getAttribute('href')); if (target) { event.preventDefault(); target.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }); });
-    }());
-  </script>
+<footer class="site-footer">
+    <div class="site-footer-inner">
+        <span>PulseFit &middot; Team General Coders</span>
+        <span>Java 17 &middot; Jakarta Servlet 6.0 &middot; JSP 3.1 &middot; HikariCP</span>
+    </div>
+</footer>
+
+<script src="${pageContext.request.contextPath}/assets/js/app.js"></script>
 </body>
 </html>

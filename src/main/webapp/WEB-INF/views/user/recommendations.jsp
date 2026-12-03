@@ -1,48 +1,54 @@
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
 <jsp:include page="/WEB-INF/views/common/header.jsp"/>
 <jsp:include page="/WEB-INF/views/common/sidebar.jsp"/>
 
-<div style="margin-bottom: 20px;">
-    <h1 style="font-size: 22px;">Personalized Fitness Suggestions</h1>
-    <p style="color: var(--text-secondary); font-size: 14px;">Algorithmic recommendations generated from your training volume, recovery spacing, and goal progress.</p>
+<div class="page-head">
+    <div>
+        <h1>Personalized Training Guidance</h1>
+        <p class="page-head-sub">Deterministic rule-based suggestions derived from your training frequency, intensity, and goal deadlines.</p>
+    </div>
+    <div class="action-row">
+        <a href="${pageContext.request.contextPath}/content/submit" class="btn btn-primary">+ Submit Community Guide</a>
+    </div>
 </div>
 
-<!-- Mandatory Non-Medical Advice Disclaimer Banner -->
-<div class="disclaimer-banner">
-    <strong>Health & Safety Notice:</strong> ${disclaimer}
+<div class="disclaimer-banner" role="note">
+    <strong>Informational Notice (Rule-Based Engine):</strong> <c:out value="${disclaimer}"/>
 </div>
 
-<!-- Active Personalized Suggestions Grid -->
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin-bottom: 36px;">
+<div class="grid-auto-cards" style="margin-bottom: 36px;">
     <c:forEach var="rec" items="${recommendations}">
-        <div class="card" style="border-left: 4px solid ${rec.priority == 'HIGH' ? '#e11d48' : (rec.priority == 'MEDIUM' ? 'var(--primary)' : 'var(--accent)')};">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <span class="badge ${rec.priority == 'HIGH' ? 'badge-extreme' : (rec.priority == 'MEDIUM' ? 'badge-medium' : 'badge-low')}">
-                    ${rec.priority} Priority
+        <article class="card" style="border-left: 3px solid ${rec.priority == 'HIGH' ? 'var(--danger)' : (rec.priority == 'MEDIUM' ? 'var(--lime)' : 'var(--info)')};">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
+                <span class="badge ${rec.priority == 'HIGH' ? 'badge-extreme' : (rec.priority == 'MEDIUM' ? 'badge-lime' : 'badge-medium')}">
+                    <c:out value="${rec.priority}"/> Priority
                 </span>
-                <span style="font-size: 12px; font-weight: 500; color: var(--text-muted);">${rec.category}</span>
+                <span style="font-size: 0.78rem; color: var(--text-muted); font-weight: 600;">
+                    <c:out value="${rec.category}"/>
+                </span>
             </div>
-            <h3 style="font-size: 16px; margin-bottom: 8px;">${rec.title}</h3>
-            <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.5;">
-                ${rec.advice}
+            <h2 style="font-size: 1.05rem; margin-bottom: 8px;"><c:out value="${rec.title}"/></h2>
+            <p style="font-size: 0.9rem; color: var(--text-secondary); line-height: 1.55;">
+                <c:out value="${rec.advice}"/>
             </p>
-        </div>
+        </article>
     </c:forEach>
 </div>
 
-<!-- Curated Educational Content & Fitness Guides -->
-<div style="margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+<div class="page-head">
     <div>
-        <h2 style="font-size: 18px;">Curated Fitness Guides & Articles</h2>
-        <p style="color: var(--text-secondary); font-size: 13.5px;">Peer-reviewed training and recovery guides published by coaches.</p>
+        <h2>Approved Fitness Guides &amp; Articles</h2>
+        <p class="page-head-sub">Moderator-reviewed training, nutrition, and recovery articles.</p>
     </div>
-    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-        <a href="${pageContext.request.contextPath}/recommendations" class="btn btn-sm ${empty selectedCategory ? 'btn-primary' : 'btn-secondary'}">All</a>
+    <div class="action-row">
+        <a href="${pageContext.request.contextPath}/recommendations"
+           class="btn btn-sm ${empty selectedCategory ? 'btn-primary' : 'btn-secondary'}">All</a>
         <c:forEach var="cat" items="${categories}">
-            <a href="${pageContext.request.contextPath}/recommendations?category=${cat.name()}"
+            <a href="${pageContext.request.contextPath}/recommendations?category=${fn:escapeXml(cat.name())}"
                class="btn btn-sm ${selectedCategory == cat.name() ? 'btn-primary' : 'btn-secondary'}">
-                ${cat.displayName}
+                <c:out value="${cat.displayName}"/>
             </a>
         </c:forEach>
     </div>
@@ -51,27 +57,25 @@
 <c:choose>
     <c:when test="${empty articles}">
         <div class="card empty-state">
-            <p>No published articles in this category currently.</p>
+            <p>No approved guides found in this category yet.</p>
         </div>
     </c:when>
     <c:otherwise>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px;">
+        <div class="grid-auto-cards">
             <c:forEach var="art" items="${articles}">
-                <div class="card" style="display: flex; flex-direction: column; justify-content: space-between;">
+                <article class="card" style="display: flex; flex-direction: column; justify-content: space-between;">
                     <div>
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                            <span class="badge badge-medium">${art.category.displayName}</span>
-                            <span style="font-size: 12px; color: var(--text-muted);">${art.createdAt}</span>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <span class="badge badge-medium"><c:out value="${art.category.displayName}"/></span>
+                            <span style="font-size: 0.78rem; color: var(--text-muted);"><c:out value="${art.createdAt}"/></span>
                         </div>
-                        <h3 style="font-size: 16px; margin-bottom: 10px;">${art.title}</h3>
-                        <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.6; white-space: pre-line;">
-                            ${art.content}
-                        </p>
+                        <h3 style="margin-bottom: 10px;"><c:out value="${art.title}"/></h3>
+                        <p style="font-size: 0.88rem; color: var(--text-secondary); line-height: 1.6; white-space: pre-line;"><c:out value="${art.content}"/></p>
                     </div>
-                    <div style="border-top: 1px solid var(--border-color); padding-top: 10px; margin-top: 16px; font-size: 12.5px; color: var(--text-muted);">
-                        Author: <strong>${art.authorName}</strong>
+                    <div style="border-top: 1px solid var(--border-subtle); padding-top: 10px; margin-top: 16px; font-size: 0.8rem; color: var(--text-muted);">
+                        Author: <strong><c:out value="${art.authorName}"/></strong>
                     </div>
-                </div>
+                </article>
             </c:forEach>
         </div>
     </c:otherwise>

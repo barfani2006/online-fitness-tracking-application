@@ -3,12 +3,12 @@
 <jsp:include page="/WEB-INF/views/common/header.jsp"/>
 <jsp:include page="/WEB-INF/views/common/sidebar.jsp"/>
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px;">
+<div class="page-head">
     <div>
-        <h1 style="font-size: 22px;">My Challenge History</h1>
-        <p style="color: var(--text-secondary); font-size: 14px;">Historical record of all community challenges you joined and achievements unlocked.</p>
+        <h1>My Challenge History</h1>
+        <p class="page-head-sub">Record of community challenges joined and badges unlocked.</p>
     </div>
-    <a href="${pageContext.request.contextPath}/challenges" class="btn btn-secondary">← Back to Challenge Browser</a>
+    <a href="${pageContext.request.contextPath}/challenges" class="btn btn-secondary btn-sm">&larr; Back to Challenges</a>
 </div>
 
 <c:choose>
@@ -20,46 +20,44 @@
         </div>
     </c:when>
     <c:otherwise>
-        <div class="card">
-            <div class="table-responsive">
-                <table class="table">
-                    <thead>
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Challenge</th>
+                        <th>Target Metric</th>
+                        <th>Progress</th>
+                        <th>Status</th>
+                        <th>Badge Award</th>
+                        <th>Joined</th>
+                        <th>Completed</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <c:forEach var="h" items="${history}">
                         <tr>
-                            <th>Challenge</th>
-                            <th>Target Metric</th>
-                            <th>Your Progress</th>
-                            <th>Status</th>
-                            <th>Badge Award</th>
-                            <th>Enrolled Date</th>
-                            <th>Completed Date</th>
+                            <td><strong><c:out value="${h.challengeTitle}"/></strong></td>
+                            <td><c:out value="${h.targetMetric.displayName}"/></td>
+                            <td>
+                                <div style="font-size: 0.82rem;">
+                                    <c:out value="${h.currentProgress}"/> / <c:out value="${h.targetGoal}"/> <c:out value="${h.targetMetric.unit}"/> (<c:out value="${h.progressPercentage}"/>%)
+                                </div>
+                                <div class="progress-container" style="width: 130px;">
+                                    <div class="progress-bar ${h.status == 'COMPLETED' ? 'progress-bar-success' : ''}" style="width: ${h.progressPercentage}%;"></div>
+                                </div>
+                            </td>
+                            <td>
+                                <span class="badge ${h.status == 'COMPLETED' ? 'badge-low' : (h.status == 'IN_PROGRESS' ? 'badge-lime' : 'badge-expired')}">
+                                    <c:out value="${h.status}"/>
+                                </span>
+                            </td>
+                            <td style="color: var(--lime); font-weight: 600;"><c:out value="${h.badgeName}"/></td>
+                            <td><c:out value="${h.joinedAt}"/></td>
+                            <td><c:out value="${not empty h.completedAt ? h.completedAt : '-'}"/></td>
                         </tr>
-                    </thead>
-                    <tbody>
-                        <c:forEach var="h" items="${history}">
-                            <tr>
-                                <td><strong>${h.challengeTitle}</strong></td>
-                                <td>${h.targetMetric.displayName}</td>
-                                <td>
-                                    <div style="font-size: 13px;">${h.currentProgress} / ${h.targetGoal} ${h.targetMetric.unit} (${h.progressPercentage}%)</div>
-                                    <div class="progress-container" style="width: 120px;">
-                                        <div class="progress-bar" style="width: ${h.progressPercentage}%; background-color: ${h.status == 'COMPLETED' ? '#16a34a' : 'var(--primary)'};"></div>
-                                    </div>
-                                </td>
-                                <td>
-                                    <span class="badge ${h.status == 'COMPLETED' ? 'badge-completed' : (h.status == 'IN_PROGRESS' ? 'badge-active' : 'badge-expired')}">
-                                        ${h.status}
-                                    </span>
-                                </td>
-                                <td>
-                                    <span style="font-weight: 500; color: #b45309;">${h.badgeName}</span>
-                                </td>
-                                <td>${h.joinedAt}</td>
-                                <td>${not empty h.completedAt ? h.completedAt : '-'}</td>
-                            </tr>
-                        </c:forEach>
-                    </tbody>
-                </table>
-            </div>
+                    </c:forEach>
+                </tbody>
+            </table>
         </div>
     </c:otherwise>
 </c:choose>
