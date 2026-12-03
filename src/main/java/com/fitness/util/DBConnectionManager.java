@@ -87,7 +87,13 @@ public class DBConnectionManager implements ConnectionProvider {
             }
             this.dataSource = ds;
         } catch (Exception e) {
-            logger.warn("Could not connect to the configured database. Initializing the embedded H2 development fallback: {}", e.getMessage());
+            boolean production = "production".equalsIgnoreCase(getEnvOrProp("APP_ENV", "development"));
+            boolean fallbackAllowed = Boolean.parseBoolean(getEnvOrProp("DB_ALLOW_H2_FALLBACK", "true"));
+            if (production && !fallbackAllowed) {
+                logger.error("Database connection failed in production; refusing to start with an in-memory database.", e);
+                throw new DatabaseException("Production database is unavailable. Verify DB_URL, DB_USER and DB_PASSWORD.", e);
+            }
+            logger.warn("Configured database connection failed. Starting the embedded H2 development fallback: {}", e.getMessage());
             initH2Fallback();
         }
     }
