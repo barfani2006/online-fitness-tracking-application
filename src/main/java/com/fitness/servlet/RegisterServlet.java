@@ -72,7 +72,8 @@ public class RegisterServlet extends HttpServlet {
         String heightStr = req.getParameter("heightCm");
 
         try {
-            ValidationUtil.validateRegistration(fullName, email, password, confirmPassword);\n            ValidationUtil.validateOptionalProfileFields(ageStr, genderStr, fitnessLevelStr, weightStr, heightStr);
+            ValidationUtil.validateRegistration(fullName, email, password, confirmPassword);
+            ValidationUtil.validateOptionalProfileFields(ageStr, genderStr, fitnessLevelStr, weightStr, heightStr);
 
             if (userDAO.emailExists(email)) {
                 throw new ValidationException("An account with this email address already exists.");
