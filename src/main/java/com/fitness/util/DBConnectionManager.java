@@ -11,20 +11,38 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Properties;
+import java.util.function.Function;
 
 /**
- * High-performance JDBC Connection Manager utilizing HikariCP connection pool.
- * Loads settings from environment variables with fallback to db.properties.
- * Includes an automated embedded in-memory database fallback to ensure seamless local operation
- * even if external MySQL is unreachable or credentials have not been configured yet.
+ * Thread-safe JDBC Connection Manager backed by HikariCP.
+ * Resolves configuration from environment variables, system properties, db.local.properties,
+ * and db.properties in order of precedence.
+ *
+ * Production safety:
+ * When APP_ENV=production (or DB_ALLOW_H2_FALLBACK=false), in-memory H2 fallback is strictly
+ * disabled and connection failures throw a DatabaseException immediately.
  */
 public class DBConnectionManager implements ConnectionProvider {
 
     private static final Logger logger = LoggerFactory.getLogger(DBConnectionManager.class);
     private static volatile DBConnectionManager instance;
+
+    private final Function<String, String> envLookup;
     private HikariDataSource dataSource;
+    private volatile boolean usingH2Fallback;
+    private volatile boolean databaseAvailable;
+    private volatile String lastStartupError;
+    private volatile String appEnvironment = "development";
 
     private DBConnectionManager() {
+        this(DBConnectionManager::defaultEnvLookup);
+    }
+
+    /**
+     * Package-accessible constructor for isolated configuration/failure-mode testing.
+     */
+    public DBConnectionManager(Function<String, String> envLookup) {
+        this.envLookup = envLookup != null ? envLookup : DBConnectionManager::defaultEnvLookup;
         initDataSource();
     }
 
@@ -39,65 +57,187 @@ public class DBConnectionManager implements ConnectionProvider {
         return instance;
     }
 
-    private void initDataSource() {
+    private static String defaultEnvLookup(String key) {
+        String val = System.getenv(key);
+        if (val != null && !val.trim().isEmpty()) {
+            return val.trim();
+        }
+        val = System.getProperty(key);
+        if (val != null && !val.trim().isEmpty()) {
+            return val.trim();
+        }
+        return null;
+    }
+
+    private String getEnvOrProp(String envKey, String fallback) {
+        String val = envLookup.apply(envKey);
+        return (val != null && !val.isEmpty()) ? val : fallback;
+    }
+
+    public boolean isProductionMode() {
+        return "production".equalsIgnoreCase(appEnvironment);
+    }
+
+    public boolean isDevelopmentMode() {
+        return "development".equalsIgnoreCase(appEnvironment) || "test".equalsIgnoreCase(appEnvironment);
+    }
+
+    public boolean isUsingH2Fallback() {
+        return usingH2Fallback;
+    }
+
+    public boolean isDatabaseAvailable() {
+        return databaseAvailable && dataSource != null && !dataSource.isClosed();
+    }
+
+    public String getAppEnvironment() {
+        return appEnvironment;
+    }
+
+    public String getLastStartupError() {
+        return lastStartupError;
+    }
+
+    /**
+     * Performs a live JDBC validity check against the pool with a short timeout.
+     */
+    public boolean isHealthy() {
+        if (!isDatabaseAvailable()) {
+            return false;
+        }
+        try (Connection conn = dataSource.getConnection()) {
+            return conn != null && conn.isValid(2);
+        } catch (SQLException e) {
+            logger.warn("Database health check failed: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    private Properties loadProperties() {
         Properties props = new Properties();
         try (InputStream in = getClass().getClassLoader().getResourceAsStream("db.properties")) {
             if (in != null) {
                 props.load(in);
             }
         } catch (Exception e) {
-            logger.warn("Could not load db.properties, proceeding with defaults and environment variables.", e);
+            logger.warn("Could not load db.properties, relying on defaults and environment variables.");
         }
+        // Optional developer-local overrides (gitignored)
+        try (InputStream localIn = getClass().getClassLoader().getResourceAsStream("db.local.properties")) {
+            if (localIn != null) {
+                props.load(localIn);
+            }
+        } catch (Exception e) {
+            logger.debug("Optional db.local.properties not loaded: {}", e.getMessage());
+        }
+        return props;
+    }
 
-        // Environment variables take precedence over db.properties
+    private void initDataSource() {
+        this.appEnvironment = getEnvOrProp("APP_ENV", "development").toLowerCase();
+        Properties props = loadProperties();
+
         String driver = getEnvOrProp("DB_DRIVER", props.getProperty("db.driver", "com.mysql.cj.jdbc.Driver"));
         String url = getEnvOrProp("DB_URL", props.getProperty("db.url",
                 "jdbc:mysql://localhost:3306/fitness_tracker_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8"));
         String username = getEnvOrProp("DB_USER", props.getProperty("db.username", "root"));
         String password = getEnvOrProp("DB_PASSWORD", props.getProperty("db.password", ""));
 
+        boolean fallbackRequested = Boolean.parseBoolean(getEnvOrProp("DB_ALLOW_H2_FALLBACK",
+                isProductionMode() ? "false" : "true"));
+        boolean allowFallback = !isProductionMode() && fallbackRequested;
+
+        if (isProductionMode()) {
+            validateProductionConfig(url, username, password, fallbackRequested);
+        }
+
+        int maxPoolSize = parseBoundedInt(getEnvOrProp("DB_POOL_MAX_SIZE", props.getProperty("db.pool.maxSize", "5")), 5, 1, 20);
+        int minIdle = parseBoundedInt(getEnvOrProp("DB_POOL_MIN_IDLE", props.getProperty("db.pool.minIdle", "1")), 1, 0, maxPoolSize);
+        long idleTimeout = parseBoundedLong(getEnvOrProp("DB_POOL_IDLE_TIMEOUT_MS", props.getProperty("db.pool.idleTimeoutMs", "300000")), 300000L, 10000L);
+        long connTimeout = parseBoundedLong(getEnvOrProp("DB_POOL_CONNECTION_TIMEOUT_MS", props.getProperty("db.pool.connectionTimeoutMs", "5000")), 5000L, 1000L);
+
         HikariConfig config = new HikariConfig();
         config.setDriverClassName(driver);
         config.setJdbcUrl(url);
         config.setUsername(username);
         config.setPassword(password);
-
-        int maxPoolSize = Integer.parseInt(getEnvOrProp("DB_POOL_MAX_SIZE", props.getProperty("db.pool.maxSize", "10")));
-        int minIdle = Integer.parseInt(getEnvOrProp("DB_POOL_MIN_IDLE", props.getProperty("db.pool.minIdle", "2")));
-        long idleTimeout = Long.parseLong(getEnvOrProp("DB_POOL_IDLE_TIMEOUT_MS", props.getProperty("db.pool.idleTimeoutMs", "300000")));
-        long connTimeout = Long.parseLong(getEnvOrProp("DB_POOL_CONNECTION_TIMEOUT_MS", props.getProperty("db.pool.connectionTimeoutMs", "5000")));
-
         config.setMaximumPoolSize(maxPoolSize);
         config.setMinimumIdle(minIdle);
         config.setIdleTimeout(idleTimeout);
         config.setConnectionTimeout(connTimeout);
         config.setPoolName("FitnessApp-HikariPool");
-        config.setMaxLifetime(1800000);
-        config.setValidationTimeout(3000);
-        config.setInitializationFailTimeout(5000);
+        config.setMaxLifetime(1800000L);
+        config.setValidationTimeout(3000L);
+        config.setKeepaliveTime(60000L);
+        config.setInitializationFailTimeout(5000L);
 
-        // Useful MySQL driver optimizations
+        // PreparedStatement caching and driver timeouts
         config.addDataSourceProperty("cachePrepStmts", "true");
         config.addDataSourceProperty("prepStmtCacheSize", "250");
         config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
         config.addDataSourceProperty("useServerPrepStmts", "true");
+        config.addDataSourceProperty("connectTimeout", "5000");
+        config.addDataSourceProperty("socketTimeout", "15000");
 
         try {
             HikariDataSource ds = new HikariDataSource(config);
-            // Verify connection works immediately
             try (Connection testConn = ds.getConnection()) {
-                logger.info("HikariCP connected and verified successfully.");
+                if (!testConn.isValid(3)) {
+                    throw new SQLException("Initial JDBC connection validity check failed.");
+                }
             }
             this.dataSource = ds;
+            this.usingH2Fallback = false;
+            this.databaseAvailable = true;
+            this.lastStartupError = null;
+            logger.info("HikariCP connected successfully (env={}, poolMax={}, minIdle={}).",
+                    appEnvironment, maxPoolSize, minIdle);
         } catch (Exception e) {
-            boolean production = "production".equalsIgnoreCase(getEnvOrProp("APP_ENV", "development"));
-            boolean fallbackAllowed = Boolean.parseBoolean(getEnvOrProp("DB_ALLOW_H2_FALLBACK", "true"));
-            if (production && !fallbackAllowed) {
-                logger.error("Database connection failed in production; refusing to start with an in-memory database.", e);
-                throw new DatabaseException("Production database is unavailable. Verify DB_URL, DB_USER and DB_PASSWORD.", e);
+            this.databaseAvailable = false;
+            this.lastStartupError = "Primary database connection could not be established.";
+            if (!allowFallback) {
+                logger.error("Database connection failed (env={}, fallbackAllowed={}). Refusing in-memory H2 fallback: {}",
+                        appEnvironment, allowFallback, e.getMessage());
+                throw new DatabaseException("Database is unavailable. Verify DB_URL, DB_USER, and DB_PASSWORD configuration.", e);
             }
-            logger.warn("Configured database connection failed. Starting the embedded H2 development fallback: {}", e.getMessage());
+            logger.warn("Primary database connection failed in {} mode ({}). Starting embedded H2 development fallback...",
+                    appEnvironment, e.getMessage());
             initH2Fallback();
+        }
+    }
+
+    private void validateProductionConfig(String url, String username, String password, boolean fallbackRequested) {
+        if (fallbackRequested) {
+            logger.warn("DB_ALLOW_H2_FALLBACK=true is ignored in APP_ENV=production; H2 fallback is strictly disabled.");
+        }
+        if (url == null || url.isEmpty() || !url.startsWith("jdbc:") || url.startsWith("jdbc:h2:")) {
+            this.lastStartupError = "Invalid or missing production DB_URL.";
+            throw new DatabaseException("Production DB_URL must reference an external relational database.");
+        }
+        if (username == null || username.isEmpty()) {
+            this.lastStartupError = "Missing production DB_USER.";
+            throw new DatabaseException("Production DB_USER must be configured.");
+        }
+        if (password == null || password.isEmpty()) {
+            this.lastStartupError = "Missing production DB_PASSWORD.";
+            throw new DatabaseException("Production DB_PASSWORD must be configured.");
+        }
+    }
+
+    private int parseBoundedInt(String raw, int defaultVal, int min, int max) {
+        try {
+            int parsed = Integer.parseInt(raw);
+            return Math.max(min, Math.min(max, parsed));
+        } catch (NumberFormatException e) {
+            return defaultVal;
+        }
+    }
+
+    private long parseBoundedLong(String raw, long defaultVal, long min) {
+        try {
+            return Math.max(min, Long.parseLong(raw));
+        } catch (NumberFormatException e) {
+            return defaultVal;
         }
     }
 
@@ -108,19 +248,25 @@ public class DBConnectionManager implements ConnectionProvider {
             h2Config.setJdbcUrl("jdbc:h2:mem:fitness_tracker_db;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1");
             h2Config.setUsername("sa");
             h2Config.setPassword("");
-            h2Config.setMaximumPoolSize(10);
-            h2Config.setPoolName("FitnessApp-H2FallbackPool");
+            h2Config.setMaximumPoolSize(5);
+            h2Config.setMinimumIdle(1);
+            h2Config.setPoolName("FitnessApp-H2DevFallback");
 
-            this.dataSource = new HikariDataSource(h2Config);
-            logger.info("Embedded H2 database pool started. Initializing schema and seed data...");
-
-            try (Connection conn = this.dataSource.getConnection();
+            HikariDataSource ds = new HikariDataSource(h2Config);
+            try (Connection conn = ds.getConnection();
                  Statement stmt = conn.createStatement()) {
                 executeH2Init(stmt);
             }
-            logger.info("Embedded H2 database initialized and seeded successfully! Application is ready.");
+            this.dataSource = ds;
+            this.usingH2Fallback = true;
+            this.databaseAvailable = true;
+            this.lastStartupError = null;
+            logger.info("Embedded H2 development database initialized (seedDemoAccounts={}).", isDevelopmentMode());
         } catch (Exception ex) {
+            this.databaseAvailable = false;
+            this.lastStartupError = "Failed to initialize embedded development fallback database.";
             logger.error("Failed to initialize embedded H2 database fallback", ex);
+            throw new DatabaseException("Database initialization failed.", ex);
         }
     }
 
@@ -225,14 +371,14 @@ public class DBConnectionManager implements ConnectionProvider {
         stmt.execute("CREATE TABLE IF NOT EXISTS audit_logs (" +
                 "id INT AUTO_INCREMENT PRIMARY KEY, " +
                 "user_id INT DEFAULT NULL, " +
-                "action VARCHAR(50) NOT NULL, " +
+                "action VARCHAR(100) NOT NULL, " +
                 "entity_type VARCHAR(50) DEFAULT NULL, " +
                 "entity_id INT DEFAULT NULL, " +
                 "details TEXT DEFAULT NULL, " +
                 "ip_address VARCHAR(45) DEFAULT NULL, " +
                 "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
 
-        // Seed Core Categories
+        // Seed Core Reference Categories
         stmt.execute("MERGE INTO workout_categories KEY(id) VALUES " +
                 "(1, 'Running', 'Endurance running and sprint intervals', 8.50, 'running', CURRENT_TIMESTAMP), " +
                 "(2, 'Cycling', 'Outdoor road cycling and spin training', 7.00, 'bicycle', CURRENT_TIMESTAMP), " +
@@ -243,9 +389,27 @@ public class DBConnectionManager implements ConnectionProvider {
                 "(7, 'Walking', 'Brisk aerobic walking and hiking', 3.80, 'walking', CURRENT_TIMESTAMP), " +
                 "(8, 'Pilates', 'Core stability and postural alignment', 4.00, 'heart', CURRENT_TIMESTAMP)");
 
-        // Seed Users (Support both pulsefit.com and fitness.com emails with BCrypt hashes)
-        // Admin password hash corresponds to 'Admin@123'
-        // User password hash corresponds to 'User@123'
+        // Seed Core Application Settings (aligned with database/seed.sql)
+        stmt.execute("MERGE INTO app_settings KEY(setting_key) VALUES " +
+                "('app.name', 'PulseFit Tracker', 'Application public brand title', CURRENT_TIMESTAMP), " +
+                "('app.registration.enabled', 'true', 'Allow new public user signups', CURRENT_TIMESTAMP), " +
+                "('app.maintenance.mode', 'false', 'Enable maintenance mode for general users', CURRENT_TIMESTAMP), " +
+                "('app.max.workout.duration', '360', 'Maximum allowable single workout duration in minutes', CURRENT_TIMESTAMP), " +
+                "('app.recommendations.engine', 'RULE_BASED', 'Active recommendation engine algorithm', CURRENT_TIMESTAMP)");
+
+        // Seed Public Challenges
+        stmt.execute("MERGE INTO fitness_challenges KEY(id) VALUES " +
+                "(1, '30-Day Consistency Streak', 'Log at least 20 workouts over 30 days to build a lasting habit.', 'WORKOUT_COUNT', 20, 30, 'Iron Will Medal', CURRENT_DATE - 10, CURRENT_DATE + 20, NULL, CURRENT_TIMESTAMP), " +
+                "(2, '1,000 Minutes of Movement', 'Accumulate 1,000 total active exercise minutes.', 'TOTAL_MINUTES', 1000, 30, 'Endurance Titan', CURRENT_DATE - 15, CURRENT_DATE + 15, NULL, CURRENT_TIMESTAMP), " +
+                "(3, '5,000 Calorie Burn Sprint', 'Torch 5,000 active calories through high-energy workouts.', 'CALORIES', 5000, 14, 'Calorie Crusher', CURRENT_DATE, CURRENT_DATE + 14, NULL, CURRENT_TIMESTAMP)");
+
+        // Gate demo users and sample records behind explicit development/test mode only
+        if (isDevelopmentMode()) {
+            seedDevelopmentDemoData(stmt);
+        }
+    }
+
+    private void seedDevelopmentDemoData(Statement stmt) throws SQLException {
         stmt.execute("MERGE INTO users KEY(email) VALUES " +
                 "(1, 'System Administrator', 'admin@pulsefit.com', '$2a$12$c9lhq/rt1FvLB.nOyyatOu4hOQbRHz9sxp5OFnz/Keyq7x1RxwM/.', 'ADMIN', 'ACTIVE', 32, 'OTHER', 72.0, 175.0, 'ADVANCED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP), " +
                 "(2, 'System Administrator', 'admin@fitness.com', '$2a$12$c9lhq/rt1FvLB.nOyyatOu4hOQbRHz9sxp5OFnz/Keyq7x1RxwM/.', 'ADMIN', 'ACTIVE', 32, 'OTHER', 72.0, 175.0, 'ADVANCED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP), " +
@@ -253,7 +417,6 @@ public class DBConnectionManager implements ConnectionProvider {
                 "(4, 'John Doe', 'john@fitness.com', '$2a$12$SF3VcDj8F2ZZfO3A93lq8OqpZsNlFj2Le6Sh/pwimsNmtDkisBzky', 'USER', 'ACTIVE', 24, 'MALE', 78.5, 180.0, 'INTERMEDIATE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP), " +
                 "(5, 'Sarah Jenkins', 'sarah@fitness.com', '$2a$12$SF3VcDj8F2ZZfO3A93lq8OqpZsNlFj2Le6Sh/pwimsNmtDkisBzky', 'USER', 'ACTIVE', 28, 'FEMALE', 62.0, 168.0, 'BEGINNER', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
 
-        // Seed Workouts for User 3 (alex.miller) and User 4 (john)
         stmt.execute("INSERT INTO workouts (user_id, category_id, activity_name, workout_date, duration_minutes, intensity, calories_burned, notes) VALUES " +
                 "(3, 1, 'Morning 5K Park Run', CURRENT_DATE - 6, 32, 'HIGH', 340, 'Paced at 6:24/km.'), " +
                 "(3, 3, 'Chest & Triceps Hypertrophy', CURRENT_DATE - 5, 50, 'HIGH', 380, 'Bench press 4x8 @ 75kg.'), " +
@@ -270,51 +433,22 @@ public class DBConnectionManager implements ConnectionProvider {
                 "(4, 3, 'Back & Biceps Heavy Day', CURRENT_DATE - 1, 55, 'HIGH', 410, 'Deadlifts 4x6 @ 110kg.'), " +
                 "(4, 1, 'Interval Sprint Track Session', CURRENT_DATE, 35, 'EXTREME', 420, '400m repeats.')");
 
-        // Seed Goals
         stmt.execute("INSERT INTO fitness_goals (user_id, title, goal_type, target_value, current_value, unit, start_date, target_date, status) VALUES " +
                 "(3, 'Monthly Workout Frequency', 'WORKOUT_COUNT', 20.00, 7.00, 'workouts', CURRENT_DATE - 10, CURRENT_DATE + 20, 'ACTIVE'), " +
                 "(3, 'Burn 10,000 Calories', 'CALORIES_BURNED', 10000.00, 2370.00, 'kcal', CURRENT_DATE - 10, CURRENT_DATE + 20, 'ACTIVE'), " +
                 "(3, 'Reach 75kg Target Bodyweight', 'WEIGHT_TARGET', 75.00, 78.50, 'kg', CURRENT_DATE - 30, CURRENT_DATE + 60, 'ACTIVE'), " +
                 "(4, 'Monthly Workout Frequency', 'WORKOUT_COUNT', 20.00, 7.00, 'workouts', CURRENT_DATE - 10, CURRENT_DATE + 20, 'ACTIVE')");
 
-        // Seed Challenges
-        stmt.execute("MERGE INTO fitness_challenges KEY(id) VALUES " +
-                "(1, '30-Day Consistency Streak', 'Log at least 20 workouts over 30 days to build habit.', 'WORKOUT_COUNT', 20, 30, 'Iron Will Medal', CURRENT_DATE - 10, CURRENT_DATE + 20, 1, CURRENT_TIMESTAMP), " +
-                "(2, '1,000 Minutes of Movement', 'Accumulate 1,000 total active exercise minutes.', 'TOTAL_MINUTES', 1000, 30, 'Endurance Titan', CURRENT_DATE - 15, CURRENT_DATE + 15, 1, CURRENT_TIMESTAMP), " +
-                "(3, '5,000 Calorie Burn Sprint', 'Torch 5,000 active calories through high-energy workouts.', 'CALORIES', 5000, 14, 'Calorie Crusher', CURRENT_DATE, CURRENT_DATE + 14, 1, CURRENT_TIMESTAMP)");
-
-        // Seed Enrollments
         stmt.execute("INSERT INTO user_challenges (user_id, challenge_id, joined_at, current_progress, status) VALUES " +
                 "(3, 1, CURRENT_TIMESTAMP - 8, 7, 'IN_PROGRESS'), " +
                 "(3, 2, CURRENT_TIMESTAMP - 12, 272, 'IN_PROGRESS'), " +
                 "(4, 1, CURRENT_TIMESTAMP - 8, 7, 'IN_PROGRESS')");
 
-        // Seed Content
         stmt.execute("INSERT INTO fitness_content (author_id, title, category, content, status) VALUES " +
-                "(1, 'Mastering Progressive Overload', 'STRENGTH', 'Progressive overload involves gradually increasing weight, frequency, or repetitions in your strength routine.', 'APPROVED'), " +
-                "(1, 'The Science of Aerobic Zone 2 Cardio', 'CARDIO', 'Zone 2 training optimizes mitochondrial density, fat oxidation, and cardiovascular stamina without chronic fatigue.', 'APPROVED'), " +
+                "(1, 'Mastering Progressive Overload', 'WORKOUT', 'Progressive overload involves gradually increasing weight, frequency, or repetitions in your strength routine.', 'APPROVED'), " +
+                "(1, 'The Science of Aerobic Zone 2 Cardio', 'WORKOUT', 'Zone 2 training optimizes mitochondrial density, fat oxidation, and cardiovascular stamina without chronic fatigue.', 'APPROVED'), " +
                 "(1, 'Hydration and Electrolyte Replenishment', 'NUTRITION', 'Consume 500ml water 2 hours before high-intensity workouts and maintain balanced sodium-potassium intake.', 'APPROVED'), " +
-                "(3, 'My 30-Day Running Journey', 'GENERAL_FITNESS', 'How I transitioned from couch to completing consistent 5K morning runs without joint pain.', 'PENDING')");
-
-        // Seed System Settings
-        stmt.execute("MERGE INTO app_settings KEY(setting_key) VALUES " +
-                "('site_title', 'PulseFit Tracker', 'Application brand name', CURRENT_TIMESTAMP), " +
-                "('maintenance_mode', 'false', 'Platform maintenance flag', CURRENT_TIMESTAMP), " +
-                "('max_workout_minutes', '720', 'Maximum allowed single workout duration', CURRENT_TIMESTAMP), " +
-                "('allow_registration', 'true', 'Enable or disable new user signups', CURRENT_TIMESTAMP), " +
-                "('default_pagination_size', '10', 'Number of rows per page in lists', CURRENT_TIMESTAMP)");
-    }
-
-    private String getEnvOrProp(String envKey, String fallback) {
-        String val = System.getenv(envKey);
-        if (val != null && !val.trim().isEmpty()) {
-            return val.trim();
-        }
-        val = System.getProperty(envKey);
-        if (val != null && !val.trim().isEmpty()) {
-            return val.trim();
-        }
-        return fallback;
+                "(3, 'My 30-Day Running Journey', 'GENERAL', 'How I transitioned from couch to completing consistent 5K morning runs without joint pain.', 'PENDING')");
     }
 
     /**
@@ -323,6 +457,7 @@ public class DBConnectionManager implements ConnectionProvider {
      * @return active java.sql.Connection
      * @throws DatabaseException if pool is unavailable or database cannot be reached
      */
+    @Override
     public Connection getConnection() {
         if (dataSource == null || dataSource.isClosed()) {
             synchronized (this) {
@@ -332,12 +467,12 @@ public class DBConnectionManager implements ConnectionProvider {
             }
         }
         if (dataSource == null) {
-            throw new DatabaseException("Database connection pool is unavailable. Please verify MySQL configuration.");
+            throw new DatabaseException("Database connection pool is unavailable.");
         }
         try {
             return dataSource.getConnection();
         } catch (SQLException e) {
-            throw new DatabaseException("Failed to acquire database connection: " + e.getMessage(), e);
+            throw new DatabaseException("Failed to acquire database connection.", e);
         }
     }
 
@@ -374,6 +509,7 @@ public class DBConnectionManager implements ConnectionProvider {
     public void shutdown() {
         if (dataSource != null && !dataSource.isClosed()) {
             dataSource.close();
+            this.databaseAvailable = false;
             logger.info("HikariCP connection pool closed gracefully.");
         }
     }

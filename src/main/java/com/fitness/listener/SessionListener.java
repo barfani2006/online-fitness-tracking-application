@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Global HTTP session listener monitoring active user sessions for live analytics.
+ * Global HTTP session listener monitoring active user session counts without logging session identifiers.
  */
 @WebListener
 public class SessionListener implements HttpSessionListener {
@@ -20,13 +20,13 @@ public class SessionListener implements HttpSessionListener {
     @Override
     public void sessionCreated(HttpSessionEvent se) {
         int count = activeSessions.incrementAndGet();
-        logger.debug("Session created: id={}. Total active sessions: {}", se.getSession().getId(), count);
+        logger.debug("Session created. Active sessions: {}", count);
     }
 
     @Override
     public void sessionDestroyed(HttpSessionEvent se) {
-        int count = activeSessions.decrementAndGet();
-        logger.debug("Session destroyed: id={}. Total active sessions: {}", se.getSession().getId(), Math.max(0, count));
+        int count = activeSessions.updateAndGet(current -> Math.max(0, current - 1));
+        logger.debug("Session destroyed. Active sessions: {}", count);
     }
 
     public static int getActiveSessionsCount() {
