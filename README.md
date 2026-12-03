@@ -244,6 +244,51 @@ audit_logs table
 
 The implementation uses a thread-safe queue and lifecycle flags to coordinate the worker. `AppLifecycleListener` is responsible for managing the logger during application shutdown. Check the implementation for the queue capacity and shutdown behaviour when changing this component.
 
+## Database configuration
+
+The application uses HikariCP for pooled JDBC connections. Configure these environment variables before deploying:
+
+| Variable | Purpose |
+|---|---|
+| `DB_URL` | JDBC URL for MySQL |
+| `DB_USER` | Database username |
+| `DB_PASSWORD` | Database password; never commit real credentials |
+| `DB_DRIVER` | JDBC driver class |
+| `DB_POOL_MAX_SIZE` | Maximum pool connections (default 10) |
+| `DB_POOL_MIN_IDLE` | Minimum idle connections (default 2) |
+| `APP_ENV` | Set to `production` for production deployment |
+| `DB_ALLOW_H2_FALLBACK` | Set `false` in production to prevent silent in-memory fallback |
+
+For local development, H2 fallback is enabled by default if MySQL is unavailable. For production, set `APP_ENV=production` and `DB_ALLOW_H2_FALLBACK=false`. Set `DB_PASSWORD` in your shell or deployment secret store. The committed local properties file intentionally contains no password.
+
+Initialize MySQL with `database/schema.sql`, then optionally load `database/seed.sql`.
+
+Example:
+
+```bash
+export DB_URL='jdbc:mysql://localhost:3306/fitness_tracker_db?serverTimezone=UTC&characterEncoding=UTF-8'
+export DB_USER='fitness_app'
+export DB_PASSWORD='change-me'
+export APP_ENV='development'
+```
+
+## Review 2 evidence and contribution workflow
+
+- **Project structure:** separate model, DAO, service, servlet, filter, listener and utility packages.
+- **Database design:** relational schema with primary keys, foreign keys, uniqueness constraints and indexes in `database/schema.sql`.
+- **Database connectivity:** JDBC through HikariCP, configurable MySQL credentials and an explicit development-only H2 fallback.
+- **Security:** BCrypt password hashing, prepared statements, CSRF validation, session renewal and role-based filters.
+- **Testing:** JUnit 5 tests for validation, password utilities, DAO operations, workout search and recommendation rules.
+- **Innovation:** progress analytics, rule-based fitness recommendations and asynchronous audit logging.
+
+### Team collaboration
+
+Team: **General Coders**. Use feature branches and pull requests so each contributor's work is traceable. Suggested workstreams are database/JDBC, backend/security, frontend/UX and QA/documentation. Replace these suggested workstreams with actual member names and contributions before submission; do not claim unverified contributions.
+
+### Continuous integration
+
+GitHub Actions runs `mvn clean test` on pushes and pull requests. Confirm the latest workflow is green before submission.
+
 ## Testing
 
 The repository includes JUnit 5 tests, with H2 used for selected database tests. Test classes cover areas such as:
