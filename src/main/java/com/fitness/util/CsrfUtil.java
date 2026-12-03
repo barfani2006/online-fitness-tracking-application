@@ -3,7 +3,7 @@ package com.fitness.util;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
-import java.security.SecureRandom;
+import java.security.SecureRandom;\nimport java.security.MessageDigest;\nimport java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 /**
@@ -47,6 +47,6 @@ public final class CsrfUtil {
         if (requestToken == null || requestToken.isEmpty()) {
             requestToken = request.getHeader("X-CSRF-TOKEN");
         }
-        return sessionToken.equals(requestToken);
+        return requestToken != null && MessageDigest.isEqual(\n                sessionToken.getBytes(StandardCharsets.UTF_8),\n                requestToken.getBytes(StandardCharsets.UTF_8));
     }
 }
