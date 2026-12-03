@@ -54,7 +54,7 @@ public class DBConnectionManager implements ConnectionProvider {
         String url = getEnvOrProp("DB_URL", props.getProperty("db.url",
                 "jdbc:mysql://localhost:3306/fitness_tracker_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8"));
         String username = getEnvOrProp("DB_USER", props.getProperty("db.username", "root"));
-        String password = getEnvOrProp("DB_PASSWORD", props.getProperty("db.password", "root123"));
+        String password = getEnvOrProp("DB_PASSWORD", props.getProperty("db.password", ""));
 
         HikariConfig config = new HikariConfig();
         config.setDriverClassName(driver);
@@ -62,16 +62,16 @@ public class DBConnectionManager implements ConnectionProvider {
         config.setUsername(username);
         config.setPassword(password);
 
-        int maxPoolSize = Integer.parseInt(props.getProperty("db.pool.maxSize", "10"));
-        int minIdle = Integer.parseInt(props.getProperty("db.pool.minIdle", "2"));
-        long idleTimeout = Long.parseLong(props.getProperty("db.pool.idleTimeoutMs", "300000"));
-        long connTimeout = Long.parseLong(props.getProperty("db.pool.connectionTimeoutMs", "5000")); // 5s timeout
+        int maxPoolSize = Integer.parseInt(getEnvOrProp("DB_POOL_MAX_SIZE", props.getProperty("db.pool.maxSize", "10")));
+        int minIdle = Integer.parseInt(getEnvOrProp("DB_POOL_MIN_IDLE", props.getProperty("db.pool.minIdle", "2")));
+        long idleTimeout = Long.parseLong(getEnvOrProp("DB_POOL_IDLE_TIMEOUT_MS", props.getProperty("db.pool.idleTimeoutMs", "300000")));
+        long connTimeout = Long.parseLong(getEnvOrProp("DB_POOL_CONNECTION_TIMEOUT_MS", props.getProperty("db.pool.connectionTimeoutMs", "5000")));
 
         config.setMaximumPoolSize(maxPoolSize);
         config.setMinimumIdle(minIdle);
         config.setIdleTimeout(idleTimeout);
         config.setConnectionTimeout(connTimeout);
-        config.setPoolName("FitnessApp-HikariPool");
+        config.setPoolName("FitnessApp-HikariPool");\n        config.setMaxLifetime(1800000);\n        config.setValidationTimeout(3000);\n        config.setInitializationFailTimeout(5000);
 
         // Useful MySQL driver optimizations
         config.addDataSourceProperty("cachePrepStmts", "true");
@@ -83,11 +83,11 @@ public class DBConnectionManager implements ConnectionProvider {
             HikariDataSource ds = new HikariDataSource(config);
             // Verify connection works immediately
             try (Connection testConn = ds.getConnection()) {
-                logger.info("HikariCP connected and verified successfully for MySQL URL: {}", url);
+                logger.info("HikariCP connected and verified successfully.");
             }
             this.dataSource = ds;
         } catch (Exception e) {
-            logger.warn("Could not connect to external MySQL database ({}). Initializing automatic embedded H2 database fallback...", e.getMessage());
+            logger.warn("Could not connect to the configured database. Initializing the embedded H2 development fallback: {}", e.getMessage());
             initH2Fallback();
         }
     }
